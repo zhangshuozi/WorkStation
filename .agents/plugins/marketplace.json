@@ -1,11 +1,11 @@
 {
-  "name": "problem-studio-local",
+  "name": "codefun-workstation-local",
   "interface": {
-    "displayName": "出题工作台"
+    "displayName": "CodeFunWorkStation"
   },
   "plugins": [
     {
-      "name": "screenshot-problems",
+      "name": "codefun-workstation",
       "source": {
         "source": "local",
         "path": "./plugins/screenshot-problems"

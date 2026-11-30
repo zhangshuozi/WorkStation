@@ -1,5 +1,10 @@
 # 版本记录
 
+## 1.2.3
+
+- 插件显示名更新为 **CodeFunWorkStation**，安装标识为 `codefun-workstation@codefun-workstation-local`。
+- 将 OJ 运维台功能迁移与验收手册随插件分发，记录对照样例、回归检查、题目回溯和交付证据。
+
 ## 1.2.2
 
 本次更新将「截图出题」从依赖外部工作台的本地出包脚本，扩展为可独立校验、回溯和经 OJ MCP 发布的 Codex 插件。

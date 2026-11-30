@@ -1,5 +1,6 @@
-# WorkStation
-A WorkStation for codefun
+# CodeFunWorkStation
+
+CodeFun 的截图出题、OJ 发布与 OD 小红书素材插件。
 
 [版本记录](CHANGELOG.md)
 
@@ -9,7 +10,7 @@ A WorkStation for codefun
 
 ## 截图出题
 
-此仓库提供 Codex 插件「截图出题」。校验器、转录规则和题包模板随插件安装。在 Python 3.10 或更高版本运行，多语言实测需要 GCC/G++、JDK 和 Node.js。视觉 API 草稿和 OJ 上传需安装 `requests`，可执行 `python -m pip install requests`。
+校验器、转录规则和题包模板随 CodeFunWorkStation 安装。在 Python 3.10 或更高版本运行，多语言实测需要 GCC/G++、JDK 和 Node.js。视觉 API 草稿和 OJ 上传需安装 `requests`，可执行 `python -m pip install requests`。
 
 ### 安装
 
@@ -17,12 +18,12 @@ A WorkStation for codefun
 
 ```sh
 codex plugin marketplace add .
-codex plugin add screenshot-problems@problem-studio-local
+codex plugin add codefun-workstation@codefun-workstation-local
 ```
 
 ### 使用
 
-在新的 Codex 对话附上图片或目录，输入「用截图出题，华为 OD，按历史标准生成完整题包」。每组产出工作台格式的 ZIP 和本地校验报告。支持 Codex 直接读图，也可通过环境变量 `OPENAI_API_KEY` 或本机隐藏输入启用 OpenAI 视觉草稿。详见[使用流程](plugins/screenshot-problems/skills/make-paper/SKILL.md)和[公司规则](plugins/screenshot-problems/skills/make-paper/references/profiles.md)。
+在新的 Codex 对话选择 CodeFunWorkStation，附上图片或目录，输入「用 CodeFunWorkStation 按华为 OD 历史标准生成完整题包」。每组产出工作台格式的 ZIP 和本地校验报告。支持 Codex 直接读图，也可通过环境变量 `OPENAI_API_KEY` 或本机隐藏输入启用 OpenAI 视觉草稿。详见[使用流程](plugins/screenshot-problems/skills/make-paper/SKILL.md)和[公司规则](plugins/screenshot-problems/skills/make-paper/references/profiles.md)。
 
 ### 审核与回溯
 
@@ -58,3 +59,5 @@ codex plugin add screenshot-problems@problem-studio-local
 安装 `requests pillow playwright`，准备编译器和截图浏览器后，在本仓库根目录执行 `python -m unittest discover -s tests -v`。上传回归测试使用本地模拟 MCP 服务，配图测试启动真实本地浏览器。
 
 从 OJ 运维台迁移功能时，用同一份输入对照运维台的实际产物。文案比较全文，ZIP 比较成员、顺序和文件内容，校验比较通过项、警告和失败原因，发布比较 MCP 请求及回读字段。模拟网关须覆盖真实响应的变体和部分失败。任何有意改变的行为都在测试或说明中写明。只测文件存在、尺寸正确或模拟请求成功，无法证明迁移结果一致。
+
+[OJ 运维台功能迁移与验收手册](plugins/screenshot-problems/skills/make-paper/references/migration-verification.md)含对照矩阵、回溯流程和交付模板。

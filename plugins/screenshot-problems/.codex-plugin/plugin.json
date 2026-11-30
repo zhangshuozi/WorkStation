@@ -1,14 +1,14 @@
 {
-  "name": "screenshot-problems",
-  "version": "1.2.2",
-  "description": "按企业历史标准将截图制作成经过本地校验的编程题包或选择题卷。",
+  "name": "codefun-workstation",
+  "version": "1.2.3",
+  "description": "将截图制作成经过本地校验的编程题包或选择题卷，支持题目回溯、OJ 发布与 OD 小红书素材。",
   "skills": "./skills/",
   "interface": {
-    "displayName": "截图出题",
-    "shortDescription": "截图转录、题包生成与多语言实测",
+    "displayName": "CodeFunWorkStation",
+    "shortDescription": "截图出题、OJ 发布与 OD 小红书素材",
     "category": "Productivity",
     "defaultPrompt": [
-      "用截图出题插件，按公司和截图生成整场题包。"
+      "用 CodeFunWorkStation 按公司和截图生成整场题包。"
     ]
   }
 }
