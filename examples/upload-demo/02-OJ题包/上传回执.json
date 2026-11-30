@@ -1,0 +1,36 @@
+{
+  "模式": "模拟 MCP；仅写入本机目录",
+  "模拟题号": "P900001",
+  "调用顺序": [
+    "tools/list",
+    "oj_get_problem",
+    "oj_create_problem",
+    "oj_upload_problem_solution",
+    "oj_upload_problem_testdata"
+  ],
+  "发布步骤": [
+    {
+      "step": "新建题目 P900001（最长稳定监控时段（100分））",
+      "ok": true,
+      "detail": "{\"ok\": true}"
+    },
+    {
+      "step": "上传题解",
+      "ok": true,
+      "detail": "{\"ok\": true}"
+    },
+    {
+      "step": "AI 标签",
+      "detail": "离线演示中跳过网站标签服务",
+      "ok": true
+    },
+    {
+      "step": "上传测试数据（34 个文件，含配置文件 compile.sh, config.yaml, execute.sh, selftest.json, template.c, template.cc, template.java, template.js, template.py, user.c, user.cc, user.java, user.js, user.py）",
+      "ok": true,
+      "detail": "{\"ok\": true}"
+    }
+  ],
+  "回读比对": "题面、题解及全部数据文件一致",
+  "数据与配置文件数": 34,
+  "平台标签及在线验题": "未执行"
+}

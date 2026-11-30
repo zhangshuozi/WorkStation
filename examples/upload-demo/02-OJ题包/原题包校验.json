@@ -1,0 +1,322 @@
+{
+  "ok": true,
+  "errors": [],
+  "warnings": [],
+  "checks": [
+    {
+      "name": "原题 题面.md",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/题面.md"
+    },
+    {
+      "name": "改写题面 编程题面_原题.md",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/编程题面_原题.md"
+    },
+    {
+      "name": "改写题面结构",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/编程题面_原题.md"
+    },
+    {
+      "name": "改写题面首行是 # 题目内容（不写题名、不加注释）",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/编程题面_原题.md"
+    },
+    {
+      "name": "LeetCode 题面不写函数接口",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/编程题面_原题.md"
+    },
+    {
+      "name": "标题.txt",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/标题.txt"
+    },
+    {
+      "name": "标题.txt 格式（标题/算法标签/难度 三行）",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/标题.txt"
+    },
+    {
+      "name": "题名 5～10 个汉字",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/标题.txt"
+    },
+    {
+      "name": "难度为 1～10 的整数",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/标题.txt"
+    },
+    {
+      "name": "题解.md",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/题解.md"
+    },
+    {
+      "name": "题解首行为 ## 解题思路",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/题解.md"
+    },
+    {
+      "name": "题解含 ## 复杂度分析",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/题解.md"
+    },
+    {
+      "name": "题解含 ## 代码实现",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/题解.md"
+    },
+    {
+      "name": "题解含 ### Python",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/题解.md"
+    },
+    {
+      "name": "题解含 ### Java",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/题解.md"
+    },
+    {
+      "name": "题解含 ### C++",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/题解.md"
+    },
+    {
+      "name": "题解含 ### JavaScript",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/题解.md"
+    },
+    {
+      "name": "题解含 ### C",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/题解.md"
+    },
+    {
+      "name": "题解不写常见假解",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/题解.md"
+    },
+    {
+      "name": "LeetCode 题解不写 main",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/题解.md"
+    },
+    {
+      "name": "gen.py",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/gen.py"
+    },
+    {
+      "name": "data/ 有 10 组 1..10 的 .in/.out",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": null
+    },
+    {
+      "name": "data/compile.sh 与模板一致",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/data/compile.sh"
+    },
+    {
+      "name": "data/execute.sh 与模板一致",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/data/execute.sh"
+    },
+    {
+      "name": "data/config.yaml",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/data/config.yaml"
+    },
+    {
+      "name": "config.yaml 的 cases 与 data/ 一致",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": null
+    },
+    {
+      "name": "data/template.py",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/data/template.py"
+    },
+    {
+      "name": "data/user.py",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/data/user.py"
+    },
+    {
+      "name": "data/template.cc",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/data/template.cc"
+    },
+    {
+      "name": "data/user.cc",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/data/user.cc"
+    },
+    {
+      "name": "data/template.java",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/data/template.java"
+    },
+    {
+      "name": "data/user.java",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/data/user.java"
+    },
+    {
+      "name": "data/template.js",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/data/template.js"
+    },
+    {
+      "name": "data/user.js",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/data/user.js"
+    },
+    {
+      "name": "data/template.c",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/data/template.c"
+    },
+    {
+      "name": "data/user.c",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/data/user.c"
+    },
+    {
+      "name": "data/selftest.json",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": "problem/data/selftest.json"
+    },
+    {
+      "name": "data/selftest.json 是非空数组",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": null
+    },
+    {
+      "name": "data/selftest.json 每组都有 input / output 字符串",
+      "ok": true,
+      "detail": "",
+      "warn": false,
+      "file": null
+    },
+    {
+      "name": "selftest.json 与标程一致",
+      "ok": true,
+      "detail": "3 组一致",
+      "warn": false,
+      "file": null
+    },
+    {
+      "name": "Python 标程",
+      "ok": true,
+      "detail": "10 组全部一致",
+      "warn": false,
+      "file": null
+    },
+    {
+      "name": "C++ 标程",
+      "ok": true,
+      "detail": "10 组全部一致",
+      "warn": false,
+      "file": null
+    },
+    {
+      "name": "Java 标程",
+      "ok": true,
+      "detail": "10 组全部一致",
+      "warn": false,
+      "file": null
+    },
+    {
+      "name": "JavaScript 标程",
+      "ok": true,
+      "detail": "10 组全部一致",
+      "warn": false,
+      "file": null
+    },
+    {
+      "name": "C 标程",
+      "ok": true,
+      "detail": "10 组全部一致",
+      "warn": false,
+      "file": null
+    }
+  ]
+}

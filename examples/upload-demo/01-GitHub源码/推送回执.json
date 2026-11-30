@@ -1,0 +1,17 @@
+{
+  "模式": "本地 Git 演示",
+  "分支": "main",
+  "本地提交": "18fcee2de5c8a1ae0be9df5fb171c9042bfabb88",
+  "模拟远端提交": "18fcee2de5c8a1ae0be9df5fb171c9042bfabb88",
+  "文件数": 7,
+  "逐文件比对": "一致",
+  "文件": [
+    ".agents/plugins/marketplace.json",
+    "README.md",
+    "plugins/screenshot-problems/.codex-plugin/plugin.json",
+    "plugins/screenshot-problems/skills/make-paper/SKILL.md",
+    "plugins/screenshot-problems/skills/make-paper/references/profiles.md",
+    "plugins/screenshot-problems/skills/make-paper/scripts/paper.py",
+    "tests/test_screenshot_plugin.py"
+  ]
+}

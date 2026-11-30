@@ -1,6 +1,10 @@
 # WorkStation
 A WorkStation for codefun
 
+## 上传演示
+
+[逐步查看 GitHub 源码推送和 OJ 题包发布](examples/upload-demo/使用说明.md)，可对照每一步的输入文件、模拟接收结果与回执。要在本机查看示例仓库，下载[完整演示 ZIP](examples/upload-demo/完整本地演示.zip)。
+
 ## 截图出题
 
 此仓库提供 Codex 插件「截图出题」的源码、安装清单及回归测试。插件调用已部署的出题工作台生成制作要求、运行标程并校验题包。需要包含 `server/workflows.py`、`server/validator.py` 和转录排版规范的工作台版本，以及其 Python 环境。多语言校验还需要 Python、JDK、GCC/G++ 和 Node.js。

@@ -1,0 +1,14 @@
+[
+  {
+    "input": "\"ABAB\",2",
+    "output": "4"
+  },
+  {
+    "input": "\"ABCDE\",1",
+    "output": "2"
+  },
+  {
+    "input": "\"BBBBBCBBBB\",2",
+    "output": "10"
+  }
+]
