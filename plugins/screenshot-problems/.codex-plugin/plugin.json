@@ -1,6 +1,6 @@
 {
   "name": "screenshot-problems",
-  "version": "1.0.1",
+  "version": "1.2.2",
   "description": "按企业历史标准将截图制作成经过本地校验的编程题包或选择题卷。",
   "skills": "./skills/",
   "interface": {

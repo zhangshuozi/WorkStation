@@ -1,0 +1,40 @@
+"""Fixtures from the OJ workbench output contracts, runnable offline."""
+from unittest import TestCase
+
+from test_screenshot_plugin import paper
+import oj_format
+import xhs_copy
+
+
+class WorkbenchParityTests(TestCase):
+    def test_programming_upload_normalizes_workbench_header_and_metadata(self):
+        files = {"标题.txt": "标题 ：  果园库存管理 \n难度： 5\n算法标签：数组，计数\n",
+                 "编程题面_原题.md": "\n<!-- 来源备注 -->\n# 标题只写在标题文件\n\n"
+                                       "# 题目内容\n\n样例输入中的空格须保留。\n```text\n  1  \n```\n"}
+        params = {"company": "华为OD", "solution_mode": "leetcode", "rewrite_level": "0", "index": "3"}
+        body = oj_format.publication(files, params)
+        self.assertEqual(body, {"title": "果园库存管理（200分）", "difficulty": 5,
+                               "tag": ["数组", "计数"], "alg_tag": "数组,计数",
+                               "content": "# 题目内容\n\n样例输入中的空格须保留。\n```text\n  1  \n```\n"})
+
+    def test_xhs_full_copy_contract(self):
+        rows = [{"index": index, "mode": "leetcode", "date": "2026-11-29", "tags": "计数",
+                 "title": title, "idea": "先统计频数，再按题目要求计算结果。"}
+                for index, title in enumerate(("果园库存管理", "书架位置调整", "路线规划问题"), 1)]
+        expected = (
+            "11月29日华为OD机考三道题分享|题目+解析\n\n"
+            "🚨现在OD考试改革了，每周三和日晚上20:00~22:30一次机考，没有原题，每次都是新题～\n\n"
+            "🔔代码模式改为力扣那种核心代码模式，不再需要自己处理输入输出\n\n"
+            "第1️⃣题-(100分)-果园库存管理（计数）：先统计频数，再按题目要求计算结果。\n\n"
+            "第2️⃣题-(100分)-书架位置调整（计数）：先统计频数，再按题目要求计算结果。\n\n"
+            "第3️⃣题-(200分)-路线规划问题（计数）：先统计频数，再按题目要求计算结果。\n\n"
+            "🔖#算法 #华为机考 #华为OD #笔试 #华为面试 #面经 #面试题 #编程\n"
+        )
+        self.assertEqual(xhs_copy.document(rows), expected)
+
+    def test_original_mode_compares_sample_whitespace(self):
+        original = "# 题名\n\n## 样例\n### 样例 1\n```text\n  1  \n```\n"
+        equivalent = "## 样例1\n```text\n  1  \n```\n"
+        changed = equivalent.replace("  1  ", "  1")
+        self.assertEqual(paper.original_content(original), paper.original_content(equivalent))
+        self.assertNotEqual(paper.original_content(original), paper.original_content(changed))

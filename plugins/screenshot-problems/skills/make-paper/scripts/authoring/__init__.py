@@ -1,0 +1,1 @@
+"""Standalone screenshot authoring tools."""

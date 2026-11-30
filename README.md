@@ -1,13 +1,15 @@
 # WorkStation
 A WorkStation for codefun
 
+[版本记录](CHANGELOG.md)
+
 ## 上传演示
 
 [逐步查看 GitHub 源码推送和 OJ 题包发布](examples/upload-demo/使用说明.md)，可对照每一步的输入文件、模拟接收结果与回执。要在本机查看示例仓库，下载[完整演示 ZIP](examples/upload-demo/完整本地演示.zip)。
 
 ## 截图出题
 
-此仓库提供 Codex 插件「截图出题」的源码、安装清单及回归测试。插件调用已部署的出题工作台生成制作要求、运行标程并校验题包。需要包含 `server/workflows.py`、`server/validator.py` 和转录排版规范的工作台版本，以及其 Python 环境。多语言校验还需要 Python、JDK、GCC/G++ 和 Node.js。
+此仓库提供 Codex 插件「截图出题」。校验器、转录规则和题包模板随插件安装。在 Python 3.10 或更高版本运行，多语言实测需要 GCC/G++、JDK 和 Node.js。视觉 API 草稿和 OJ 上传需安装 `requests`，可执行 `python -m pip install requests`。
 
 ### 安装
 
@@ -18,12 +20,41 @@ codex plugin marketplace add .
 codex plugin add screenshot-problems@problem-studio-local
 ```
 
-默认工作台路径为用户桌面的 `problem-studio-main`。其他部署请将 `PROBLEM_STUDIO_ROOT` 设为工作台仓库路径；外部模板库可由 `PROBLEM_MATERIALS_ROOT` 指定。
-
 ### 使用
 
 在新的 Codex 对话附上图片或目录，输入「用截图出题，华为 OD，按历史标准生成完整题包」。每组产出工作台格式的 ZIP 和本地校验报告。支持 Codex 直接读图，也可通过环境变量 `OPENAI_API_KEY` 或本机隐藏输入启用 OpenAI 视觉草稿。详见[使用流程](plugins/screenshot-problems/skills/make-paper/SKILL.md)和[公司规则](plugins/screenshot-problems/skills/make-paper/references/profiles.md)。
 
+### 审核与回溯
+
+每题保留自己的目录。Codex 会在转录锁稿后、首次打包前停下来供审核。每次停下时给出题目目录、当前阶段、检查点和继续指令。可在同一目录修改后继续，或从某个检查点恢复到新目录。
+
+从 `plugins/screenshot-problems/skills/make-paper` 运行以下命令。命令中的目录和检查点编号用实际值替换。
+
+| 操作 | 命令 |
+|---|---|
+| 查看过程日志及检查点编号 | `python scripts/paper.py history --job 题目目录` |
+| 修改前保存当前文件 | `python scripts/paper.py checkpoint --job 题目目录 --note "修改前"` |
+| 解锁原稿以修正转录 | `python scripts/paper.py reopen --job 题目目录` |
+| 从历史版本恢复到新目录 | `python scripts/paper.py restore --job 题目目录 --checkpoint 检查点编号 --out 新题目目录` |
+| 重新锁定修正后的转录 | `python scripts/paper.py lock --job 题目目录` |
+| 实测校验并重新出包 | `python scripts/paper.py finish --job 题目目录` |
+
+`过程日志.jsonl` 记录各阶段的检查点、成败和上传进度。检查点保留该时点的原图、规则、题目文件和可用校验产物。解锁前自动备份，随后作废当前校验结果和 ZIP。恢复到新目录后，检查锁稿状态，再重新校验出包。已有上传回执的题请保留原目录，以便核对或续传。
+
+### 发布与回读
+
+获得实际发布授权后运行 `python scripts/publish.py --job 题目目录`。用 `CF_API_KEY` 或 `--ask-key` 提供 OJ 密钥。网关使用 `OJ_MCP_URL`，默认走本机 `http://127.0.0.1:8787/mcp`。可用 `--pid` 指定新题题号，省略时查找空闲题号。用户授权更新指定链接时，使用 `--target-url https://codefun2000.com/p/P题号`。选择题集合无法自动唯一确定时传 `--bank`。
+
+编程题发布后回读题面、官方题解和测试文件。选择题另回读题库小题的题干、选项、答案、解析和分值。回读通过后同一次发布通过 MCP 解除隐藏，并以公开题号清单确认。`上传回执.json` 保存题号、公开链接、题包指纹、发布阶段和回读统计。同一题已确认的步骤可用原目录继续。建题结果不明确时先核对 OJ 和回执。
+
+### 上传后复核和 OD 小红书素材
+
+每次上传生成 `OJ回读题面.md` 和 `上传后核对.md`。Codex 会继续对照原截图、转录和成稿。任何题型遇到模糊、缺页、转录差异或未处理内容，报告会记录位置、原因、差异及改进方法。需要人核对的条目会标为待确认。详见[复核流程和 JSON 字段](plugins/screenshot-problems/skills/make-paper/SKILL.md)。
+
+用户确认 OD 题目后，可说「我要出小红书」或指定要生成的场次。文案和图片编号与 OJ 运维台的场次「生成文案」一致。素材包包括可编辑文案、固定封面、1080 像素宽的题面图、末题题解预览和来源报告。命令为 `python scripts/xhs.py --job 题目目录 --job 另一题目录 --out 新素材目录`。截图需安装 `pillow playwright` 和本机 Edge、Chrome 或 Playwright Chromium。
+
 ### 测试
 
-使用工作台的 Python 环境，在本仓库根目录执行 `python -m unittest discover -s tests -v`。
+安装 `requests pillow playwright`，准备编译器和截图浏览器后，在本仓库根目录执行 `python -m unittest discover -s tests -v`。上传回归测试使用本地模拟 MCP 服务，配图测试启动真实本地浏览器。
+
+从 OJ 运维台迁移功能时，用同一份输入对照运维台的实际产物。文案比较全文，ZIP 比较成员、顺序和文件内容，校验比较通过项、警告和失败原因，发布比较 MCP 请求及回读字段。模拟网关须覆盖真实响应的变体和部分失败。任何有意改变的行为都在测试或说明中写明。只测文件存在、尺寸正确或模拟请求成功，无法证明迁移结果一致。
