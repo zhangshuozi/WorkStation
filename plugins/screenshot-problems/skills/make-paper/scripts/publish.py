@@ -24,6 +24,11 @@ from authoring.workflows import track_cn
 
 OJ_BASE_URL = "https://codefun2000.com"
 PID_PATTERN = r"P0*[1-9][0-9]*"
+HUAWEI_AI_BANK = "hw"
+HUAWEI_AI_BANK_NAME = "华为校招机考题库"
+CHOICE_BANK_TOOL = "oj_get_choice_banks"
+CHOICE_QUESTION_TOOL = "oj_get_choice_question"
+CHOICE_PLAN_TOOLS = {"oj_get_release_plan", "oj_update_release_plan"}
 
 
 def pid_from_url(url):
@@ -42,6 +47,10 @@ def atomic_json(path, data):
 
 def call(name,body,key):
     result=gateway.call_tool(name,body,key,timeout=180)
+    if name == "oj_upload_problem_solution" and isinstance(result, str):
+        pid = body.get("pid")
+        if pid and result.strip().endswith(f"{pid} solution upload success"):
+            return {}
     if not isinstance(result,dict) or result.get("ok") is False or result.get("success") is False:
         raise ValueError(f"OJ 未确认 {name} 成功，请核对上传回执。")
     return result
@@ -56,6 +65,10 @@ def checked(job):
     if any("未校验" in w or "未实测" in w for w in report.get("warnings", [])):
         raise ValueError("有标程尚未完成本机实测，请配置编译器后重跑 finish。")
     task_data = json.loads(task)
+    if task_data["params"]["solution_mode"] == "leetcode" and not any(
+        c.get("name") == "核心代码 v1 协议和服务端标程" and c.get("ok") for c in report.get("checks", [])
+    ):
+        raise ValueError("核心代码题包缺少 v1 校验记录，请按新版规范运行 finish。")
     paper.check_images(job, task_data)
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         current = paper.problem_files(job / "problem")
@@ -102,18 +115,96 @@ def same_markdown(actual, expected):
     return isinstance(actual, str) and normalized(actual).strip() == expected.strip()
 
 
-def verify_choice(view, questions, bank, key):
+def verify_choice(view, questions, bank, key, tools):
     files = view("testdata").get("files") or {}
     config = files.get("config.yaml", "")
     rows = choice.config_rows(config)
     if len(rows) != len(questions):
         raise ValueError("选择题配置回读的题数不符。")
+    qids = [qid for qid, _ in rows]
+    if len(set(qids)) != len(qids) or any(qid <= 0 for qid in qids):
+        raise ValueError("选择题配置回读出现无效或重复的 qid。")
+
+    tool = CHOICE_QUESTION_TOOL if CHOICE_QUESTION_TOOL in tools else CHOICE_BANK_TOOL
+    bank_questions = {}
+    if tool == CHOICE_BANK_TOOL:
+        result = call(tool, {"bankSlug": bank, "includeQuestions": True}, key)
+        items = result.get("questions")
+        if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+            raise ValueError(f"选择题集合 {bank} 回包没有可核对的题目列表。")
+        wanted = set(qids)
+        for item in items:
+            qid = item.get("qid")
+            if type(qid) is int and qid in wanted:
+                if qid in bank_questions:
+                    raise ValueError(f"选择题集合 {bank} 回包包含重复的 qid {qid}。")
+                bank_questions[qid] = item
+
     for index, ((qid, score), question) in enumerate(zip(rows, questions), 1):
-        remote = call("oj_get_choice_question", {"bankSlug": bank, "qid": qid}, key).get("question") or {}
+        if tool == CHOICE_QUESTION_TOOL:
+            remote = call(tool, {"bankSlug": bank, "qid": qid}, key).get("question")
+        else:
+            remote = bank_questions.get(qid)
+        if not isinstance(remote, dict) or not remote or remote.get("qid", qid) != qid:
+            raise ValueError(f"第 {index} 道选择题（qid {qid}）未在集合 {bank} 中回读到。")
         if score != question["score"] or any(
             remote.get(field) != question[field] for field in ("options", "answer")
         ) or any(not same_markdown(remote.get(field), question[field]) for field in ("content", "solution")):
-            raise ValueError(f"第 {index} 道选择题的题干、选项、答案、解析或分值回读不符。")
+            raise ValueError(f"第 {index} 道选择题（qid {qid}）的题干、选项、答案、解析或分值回读不符。")
+    return {"questions": len(qids), "qids": qids, "question_tool": tool}
+
+
+def release_choice_plan(state, key):
+    ref = {"kind": "choice-paper", "batchKey": state["batch"]}
+    expected = {"pid": state["pid"], "batchKey": state["batch"], "qids": state["readback"]["qids"]}
+
+    def read_plan():
+        plan = call("oj_get_release_plan", ref, key).get("plan") or {}
+        if any(plan.get(field) != value for field, value in expected.items()):
+            raise ValueError("发布计划的卷面、批次或题号与已回读结果不符。")
+        return plan
+
+    plan = read_plan()
+    if plan.get("status") in {"pending", "failed"}:
+        call("oj_update_release_plan", {**ref, "action": "publish"}, key)
+        plan = read_plan()
+    if plan.get("status") != "released":
+        raise ValueError("选择题发布计划尚未确认公开，请核对计划后继续。")
+
+
+
+def verify_nonai_submissions(job, state, solution, key):
+    username = os.environ.get("CF_UNAME") or os.environ.get("HYDRO_API_UNAME")
+    password = os.environ.get("CF_PASSWORD") or os.environ.get("HYDRO_API_PASSWORD")
+    journal = job / "上传回执.json"
+    records = state.setdefault("judge", {})
+    correct = solution.split("# 正确解法", 1)[-1]
+    for language, platform in (("python", "py.py3"), ("cpp", "cc.cc14o2"), ("java", "java")):
+        saved = records.get(language, {})
+        if saved.get("accepted") is True and saved.get("rid"):
+            continue
+        if saved.get("pending"):
+            raise ValueError(f"{language} 上次交题结果待核实，请核对 RID 后续传。")
+        if not username or not password:
+            raise ValueError("华为非 AI 三语言线上验题需要配置交题账号 CF_UNAME 和 CF_PASSWORD。")
+        blocks = re.findall(rf"^```{language}[ \t]*\n(.*?)^```[ \t]*$", correct, re.M | re.S)
+        if len(blocks) != 1 or not blocks[0].strip():
+            raise ValueError(f"无法唯一确定 {language} 正解代码。")
+        records[language] = {"pending": True}
+        atomic_json(journal, state)
+        response = gateway.call_tool("oj_submit_code", {"domainId": "system", "pid": state["pid"],
+                        "uname": username, "password": password, "lang": platform,
+                        "code": blocks[0], "timeoutMs": 180000}, key, timeout=240)
+        result = response.get("result") or {}
+        rid = result.get("rid") or response.get("rid")
+        accepted = result.get("isAccepted")
+        if not rid or not isinstance(accepted, bool):
+            raise ValueError(f"{language} 评测回执缺少 RID 或判定结果，请核对提交记录。")
+        records[language] = {"rid": rid, "accepted": accepted, "score": result.get("score")}
+        atomic_json(journal, state)
+        history.record(job, "upload", "judge-result", pid=state["pid"], language=language, **records[language])
+        if not accepted:
+            raise ValueError(f"{language} 未通过线上评测，记录 {rid}。")
 
 
 def publish(job,key,pid=None,bank=None,target_url=None):
@@ -140,6 +231,8 @@ def publish(job,key,pid=None,bank=None,target_url=None):
             if name.startswith("data/") and "/" not in name[5:] and name != "data/README.md"}
     if not quiz and not data:
         raise ValueError("题包缺少测试数据。")
+    if not quiz:
+        oj_format.check_programming_assets(face, solution, data)
     if target_url:
         pid = pid_from_url(target_url)
     if pid and not re.fullmatch(PID_PATTERN,pid):
@@ -152,24 +245,37 @@ def publish(job,key,pid=None,bank=None,target_url=None):
         raise ValueError("已有回执对应其他题包、题号、场次或网关，请先核对。")
     tools=gateway.list_tools(key)
     needed={"oj_create_problem","oj_get_problem","oj_upload_problem_solution",
-            "oj_update_problem", "oj_list_problem_ids"}
+            "oj_update_problem", "oj_list_problem_ids", "oj_get_problems_with_solutions"}
     if quiz:
-        needed.update(("oj_publish_choice_paper", "oj_get_choice_question", "oj_get_choice_banks"))
+        needed.update(("oj_publish_choice_paper", CHOICE_BANK_TOOL))
     else:
         needed.add("oj_upload_problem_testdata")
+    if not quiz and p.get("huawei_track") == "nonai":
+        needed.add("oj_submit_code")
     if not needed.issubset(tools):
         raise ValueError("OJ 网关缺少 "+", ".join(sorted(needed-tools)))
     bank=bank or state.get("bank")
+    official_bank = quiz and not bank and p.get("huawei_track") == "ai"
     if quiz and not bank:
-        banks=call("oj_list_choice_banks",{},key).get("banks",[]) if "oj_list_choice_banks" in tools else []
-        matches=[b["slug"] for b in banks if b.get("slug") and origin.replace("方向","") in re.sub(r"\s|校招|方向","",b.get("name",""))]
-        if len(matches)!=1:
-            raise ValueError("请补充本卷所属的选择题集合（bank slug）。")
-        bank=matches[0]
+        if official_bank:
+            bank = HUAWEI_AI_BANK
+        else:
+            banks=call("oj_list_choice_banks",{},key).get("banks",[]) if "oj_list_choice_banks" in tools else []
+            matches=[b["slug"] for b in banks if b.get("slug") and origin.replace("方向","") in re.sub(r"\s|校招|方向","",b.get("name",""))]
+            if len(matches)!=1:
+                raise ValueError("请补充本卷所属的选择题集合（bank slug）。")
+            bank=matches[0]
+    use_choice_plan = quiz and (bank == HUAWEI_AI_BANK or state.get("choice_plan") or CHOICE_PLAN_TOOLS <= tools)
+    if use_choice_plan and not CHOICE_PLAN_TOOLS <= tools:
+        raise ValueError("OJ 网关缺少选择题发布计划工具：" + ", ".join(sorted(CHOICE_PLAN_TOOLS - tools)))
     if quiz and state.get("phase", "new") in ("new", "updating", "created"):
-        taxonomy = call("oj_get_choice_banks", {"bankSlug": bank, "includeQuestions": False}, key).get("bank")
-        if not taxonomy:
+        taxonomy = call(CHOICE_BANK_TOOL, {"bankSlug": bank, "includeQuestions": False}, key).get("bank")
+        if not isinstance(taxonomy, dict) or not taxonomy:
             raise ValueError(f"未找到选择题集合 {bank}。")
+        if bank == HUAWEI_AI_BANK and (taxonomy.get("slug"), taxonomy.get("name")) != (bank, HUAWEI_AI_BANK_NAME):
+            raise ValueError("华为 AI 正式题库的标识或名称与预期不符，请先核对题库。")
+        history.record(job, "upload", "choice-bank-matched", bank=bank, name=taxonomy.get("name"),
+                       automatic=official_bank)
         for question in questions:
             question["tag1"], question["tag2"] = choice.fit_tags(question["tag1"], question["tag2"], taxonomy)
     if not state:
@@ -246,19 +352,28 @@ def publish(job,key,pid=None,bank=None,target_url=None):
     if quiz:
         if state["phase"] == "created":
             payload = dict(questions=questions, bankSlug=bank, batchKey=state["batch"],
-                           scores={"single": 6, "multi": 12})
+                           scores={"single": 6, "multi": 12}, releaseAt=None)
             invoke("oj_publish_choice_paper", **payload, dryRun=True)
             phase("writing-paper")
-            invoke("oj_publish_choice_paper", **payload)
+            submitted = invoke("oj_publish_choice_paper", **payload)
+            if submitted.get("plan") is not None:
+                state["choice_plan"] = True
             phase("paper")
         elif state["phase"] == "writing-paper":
-            verify_choice(view, questions, bank, key)
+            verify_choice(view, questions, bank, key, tools)
             phase("paper")
     if quiz and state["phase"]=="paper":
         invoke("oj_update_problem", **metadata)
         phase("metadata")
     def has_solution():
-        rows=view("solution").get("data")
+        try:
+            rows = view("solution").get("data")
+        except gateway.ToolError as error:
+            details = error.details if isinstance(error.details, dict) else {}
+            missing = f"problem {state['pid']}'s admin solution not found"
+            if error.status in (200, 404) and details.get("message", str(error)) == missing:
+                return False
+            raise
         if not isinstance(rows,list):
             raise ValueError("题解回读格式异常。")
         return any(isinstance(row,dict) and same_markdown(row.get("content"), solution) for row in rows)
@@ -292,8 +407,9 @@ def publish(job,key,pid=None,bank=None,target_url=None):
     if not same_markdown(remote_statement, face) or not has_solution():
         raise ValueError("OJ 题面或题解回读与本地不同，请核对回执。")
     if quiz:
-        verify_choice(view, questions, bank, key)
-        state["readback"] = {"statement": True, "solution": True, "questions": len(questions)}
+        choice_readback = verify_choice(view, questions, bank, key, tools)
+        state["readback"] = {"statement": True, "solution": True, **choice_readback}
+        history.record(job, "upload", "choice-questions-verified", bank=bank, **choice_readback)
     else:
         got=view("testdata").get("files",{})
         if any(normalized(got.get(n))!=v for n,v in data.items()):
@@ -320,8 +436,25 @@ def publish(job,key,pid=None,bank=None,target_url=None):
             if tags and set(tags["tag"]) == set(tags["alg_tag"]) == set(alg_tags):
                 state["ai_tags"] = "aligned"
         state.setdefault("ai_tags", "pending")
+    details = call("oj_get_problems_with_solutions", {"domainId": base["domainId"], "pids": [base["pid"]]}, key)
+    rows = [row for row in (details.get("data") or []) if isinstance(row, dict) and row.get("pid") == base["pid"]]
+    actual = rows[0].get("difficulty") if len(rows) == 1 else None
+    expected = metadata["difficulty"]
+    if type(actual) is not int or actual != expected:
+        history.record(job, "upload", "difficulty-mismatch", pid=base["pid"], expected=expected, actual=actual)
+        raise ValueError(f"{base['pid']} 难度回读不符：预期 {expected}，读到 {actual!r}。请核对后续传。")
+    state["readback"]["difficulty"] = actual
+    if not quiz and p.get("huawei_track") == "nonai":
+        verify_nonai_submissions(job, state, solution, key)
     phase("opening")
-    if state["pid"] not in problem_ids(key, include_hidden=False):
+    if use_choice_plan or state.get("choice_plan"):
+        if not CHOICE_PLAN_TOOLS <= tools:
+            raise ValueError("选择题卷面已生成发布计划，当前网关缺少操作该计划的工具。")
+        release_choice_plan(state, key)
+        if state["pid"] not in problem_ids(key, include_hidden=False):
+            raise ValueError(f"网关未在公开题号清单中返回 {state['pid']}，请核对发布计划。")
+        state["choice_plan"] = True
+    elif state["pid"] not in problem_ids(key, include_hidden=False):
         invoke("oj_update_problem", hidden=False)
         if state["pid"] not in problem_ids(key, include_hidden=False):
             raise ValueError(f"网关未在公开题号清单中返回 {state['pid']}，请检查公开权限后重试。")

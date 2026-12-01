@@ -9,6 +9,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import core_io
 from .config import DATA_DIR, REPO_ROOT
 from .winhide import hidden_kwargs
 from .workflows import LEVEL_FILE, is_huawei_campus
@@ -191,7 +192,7 @@ def _prepare_runner(lang, prob: Path, mode, tmp: Path):
         else:
             shutil.copy(src, tmp / "foo.cc")
             shutil.copy(data / "template.cc", tmp / "template.cc")
-            cmd = ["g++", "-O2", "-std=c++17", "-x", "c++", str(tmp / "template.cc"), "-o", str(exe)]
+            cmd = ["g++", "-O2", "-std=c++14", "-x", "c++", str(tmp / "template.cc"), "-o", str(exe)]
         code, _, err = _run(cmd, tmp, timeout=COMPILE_TIMEOUT)
         return ([str(exe)], None) if code == 0 else (None, "编译失败：" + err[-1500:])
 
@@ -383,8 +384,8 @@ def validate_chuti(prob: Path, params) -> dict:
         # 不修改题面时用原题题名，长度只提醒不强制
         rep.check("题名 5～10 个汉字", 5 <= n <= 10, f"「{title}」有 {n} 个汉字", warn_only=(level == "0"),
                   file="problem/标题.txt")
-        d = kv.get("难度", "")
-        rep.check("难度为 1～10 的整数", d.isdigit() and 1 <= int(d) <= 10, f"当前为「{d}」", warn_only=True,
+        d = kv.get("难度", "").strip()
+        rep.check("难度为 1～10 的整数", bool(re.fullmatch(r"(?:[1-9]|10)", d)), f"当前为「{d}」",
                   file="problem/标题.txt")
 
     # 3. 题解
@@ -441,12 +442,35 @@ def validate_chuti(prob: Path, params) -> dict:
             f = data / name
             rep.check(f"data/{name} 与模板一致", f.exists() and f.read_bytes() == src.read_bytes(),
                       "缺失或被修改（必须原样复制）", file=f"problem/data/{name}")
+        try:
+            samples = core_io.check_files(data)
+            for name in ("std.cc", "std.cpp"):
+                if (data / name).exists() and (data / name).read_bytes() != (prob / "std.cpp").read_bytes():
+                    raise ValueError(f"data/{name} 与本地实测的 std.cpp 不一致")
+            server = next((data / n for n in ("std.py", "std.cc", "std.cpp") if (data / n).is_file()), None)
+            if server is None:
+                raise ValueError("data/ 缺少服务端标程")
+            lang = "python" if server.suffix == ".py" else "cpp"
+            original = prob / ("std.py" if lang == "python" else "std.cpp")
+            if original.read_bytes() != server.read_bytes():
+                raise ValueError("服务端标程与本地实测标程不一致")
+            with _workdir() as tmp:
+                cmd, err = _prepare_runner(lang, prob, mode, tmp)
+                if not cmd:
+                    raise ValueError(err)
+                for i, case in enumerate(samples, 1):
+                    status, output, detail = _run(cmd, tmp, case["input"].encode())
+                    if status or output.strip("\r\n") != case["output"]:
+                        raise ValueError(f"服务端标程的第 {i} 组公开样例失败：{detail[:200]}")
+            rep.check("核心代码 v1 协议和服务端标程", True, ok_detail=f"{len(samples)} 组样例一致")
+        except (OSError, SyntaxError, ValueError, TypeError, ImportError) as error:
+            rep.check("核心代码 v1 协议和服务端标程", False, str(error))
         cfg = data / "config.yaml"
         if rep.check("data/config.yaml", cfg.exists(), "缺失", file="problem/data/config.yaml"):
             c = cfg.read_text("utf-8", "replace")
             listed = set(re.findall(r"input:\s*(\S+\.in)", c))
             actual = {i.name for i, _ in cases}
-            rep.check("config.yaml 的 cases 与 data/ 一致", listed == actual,
+            rep.check("config.yaml 的 cases 与 data/ 一致", (not listed and "subtasks:" not in c) or listed == actual,
                       f"config 中 {sorted(listed)}，实际 {sorted(actual)}")
         for ext in ("py", "cc", "java", "js", "c"):
             for kind in ("template", "user"):

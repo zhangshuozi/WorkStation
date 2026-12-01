@@ -103,6 +103,8 @@ def prepare(args):
             shutil.copyfile(f, stage / "input" / name)
             sources[name] = f.name
         shutil.copytree(ASSETS, stage / "ref", dirs_exist_ok=True)
+        if p["solution_mode"] == "leetcode":
+            shutil.copyfile(SCRIPT_DIR / "authoring/core_io.py", stage / "ref/core_io.py")
         skill = SCRIPT_DIR.parent / "references"
         shutil.copyfile(skill / "transcribe.md", stage / "转录要求.md")
         rules = read(skill / ("choice.md" if p["solution_mode"] == "choice" else "programming.md"))

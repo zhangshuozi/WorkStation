@@ -73,8 +73,12 @@ class QuestionLifecycleTests(unittest.TestCase):
     def populate_example(self):
         files = ROOT / "examples/upload-demo/02-OJ题包/待上传产物/problem"
         shutil.copytree(files, self.job / "problem", dirs_exist_ok=True)
-        for name in ("compile.sh", "execute.sh"):
-            shutil.copyfile(self.job / "ref/核心代码模式模板" / name, self.job / "problem/data" / name)
+        from authoring import core_io
+        problem = self.job / "problem"
+        core_io.copy_core(problem, self.job / "ref/核心代码模式模板")
+        core_io.emit_core_io(problem / "data", [{"name": "s", "type": "string"}, {"name": "k", "type": "int"}],
+                             "int", [{"args": [json.dumps(word), str(k)], "expected": str(expected)}
+                                     for word, k, expected in [("ABAB", 2, 4), ("ABCDE", 1, 2), ("BBBBBCBBBB", 2, 10)]])
         paper.save_json(self.job / "problem/转录顺序.json", {"order": ["01.png"]})
         # This historical demonstration predates original-mode checking. Use its
         # finished statement as the transcription fixture for this lifecycle test.
@@ -98,6 +102,48 @@ class QuestionLifecycleTests(unittest.TestCase):
         self.assertFalse((self.job / "原稿.sha256").exists())
         self.assertFalse((self.job / "校验.json").exists())
 
+    def test_nonai_judge_requires_three_confirmed_records(self):
+        solution = "\n".join(f"```{lang}\ncode\n```" for lang in ("python", "cpp", "java"))
+        state = {"pid": "P99"}
+        replies = [{"rid": str(i), "result": {"isAccepted": accepted}} for i, accepted in
+                   enumerate((True, False, True, True))]
+        with patch.dict(os.environ, CF_UNAME="local", CF_PASSWORD="local"), patch.object(
+                publish.gateway, "call_tool", side_effect=replies) as submit:
+            with self.assertRaisesRegex(ValueError, "未通过线上评测"):
+                publish.verify_nonai_submissions(self.job, state, solution, "fixture")
+            publish.verify_nonai_submissions(self.job, state, solution, "fixture")
+            publish.verify_nonai_submissions(self.job, state, solution, "fixture")
+            self.assertEqual(submit.call_count, 4)
+            self.assertTrue(all(record["accepted"] for record in state["judge"].values()))
+
+    def test_omitted_editorial_language_and_mismatched_selftest(self):
+        solution = "\n".join(f"```{lang}\ncode\n```" for lang in ("python", "cpp", "java", "javascript", "c"))
+        statement = "## 样例1\n输入\n```text\n2\n```\n输出\n```text\n3\n```"
+        data = {"selftest.json": '[{"input":"2","output":"4"}]'}
+        with self.assertRaisesRegex(ValueError, "缺少语言"):
+            publish.oj_format.check_programming_assets(statement, solution.replace("```cpp", "```"), data)
+        with self.assertRaisesRegex(ValueError, "不一致"):
+            publish.oj_format.check_programming_assets(statement, solution, data)
+
+    def test_core_protocol_rejects_corrupt_samples_and_sandbox_leaks(self):
+        from authoring import core_io
+        self.populate_example()
+        data = self.job / "problem/data"
+        protocol = json.loads(paper.read(data / "core_io.json"))
+        self.assertEqual(len(core_io.check_files(data)), 3)
+        protocol["samples"][0]["args"][0] = "missing-quotes"
+        with self.assertRaises(ValueError):
+            core_io.selftests(protocol)
+        protocol["inputFormat"] = "lines"
+        self.assertEqual(core_io.selftests(protocol)[0]["input"], "missing-quotes\n2")
+        protocol["samples"][0]["expected"] = "**输出**"
+        with self.assertRaisesRegex(ValueError, "Markdown"):
+            core_io.selftests(protocol)
+        config = data / "config.yaml"
+        paper.write(config, paper.read(config).replace("user_extra_files:", "user_extra_files:\n  - std.py"))
+        with self.assertRaisesRegex(ValueError, "user_extra_files"):
+            core_io.check_files(data)
+
     def test_changed_image_is_rejected(self):
         self.populate_example()
         (self.job / "input/01.png").write_bytes(b"changed")
@@ -109,6 +155,9 @@ class QuestionLifecycleTests(unittest.TestCase):
         receipt = self.job / "上传回执.json"
         params, files, _ = publish.checked(self.job)
         self.assertEqual(params["rewrite_level"], "0")
+        for raw in ("", "未知", "0", "11", "2.5"):
+            with self.subTest(difficulty=raw), self.assertRaisesRegex(ValueError, "难度"):
+                publish.oj_format.publication({**files, "标题.txt": f"标题：测试\n难度：{raw}"}, params)
         state = {"statement": None, "solution": [], "testdata": {}, "visible": False,
                  "alg_tag": "滑动窗口,计数", "tag": ["滑动窗口", "计数"]}
         counts = {"create": 0, "solution": 0, "data": 0, "unhide": 0}
@@ -119,10 +168,13 @@ class QuestionLifecycleTests(unittest.TestCase):
                 return {"tools": [{"name": name} for name in (
                     "oj_get_problem", "oj_create_problem", "oj_upload_problem_solution",
                     "oj_upload_problem_testdata", "oj_list_problem_ids", "oj_update_problem",
-                    "oj_download_problem_zip")]}
+                    "oj_download_problem_zip", "oj_get_problems_with_solutions")]}
             name, args = payload["name"], payload["arguments"]
             if name == "oj_list_problem_ids":
                 return tool_result({"pids": ["P0001", "P0002"] if state["visible"] else ["P0001"]})
+            if name == "oj_get_problems_with_solutions":
+                self.assertEqual(args["pids"], ["P0002"])
+                return tool_result({"data": [{"pid": "P0002", "difficulty": state["difficulty"]}]})
             self.assertEqual(args["pid"], "P0002")
             if name == "oj_download_problem_zip":
                 blob = io.BytesIO()
@@ -139,6 +191,7 @@ class QuestionLifecycleTests(unittest.TestCase):
                 self.assertTrue(args["hidden"])
                 self.assertEqual(args["tag"], ["滑动窗口", "计数"])
                 self.assertTrue(args["content"].startswith("# 题目内容\n"))
+                state["difficulty"] = args["difficulty"]
                 counts["create"] += 1
                 state["statement"] = args["content"]
             if name == "oj_upload_problem_solution":
@@ -173,6 +226,7 @@ class QuestionLifecycleTests(unittest.TestCase):
             result = publish.publish(self.job, "cfk_local_fixture")
             self.assertEqual(result["phase"], "verified")
             self.assertTrue(result["public"])
+            self.assertTrue({"core_io.json", "selftest.json", "std.py"} <= state["testdata"].keys())
             self.assertEqual(result["ai_tags"], "aligned")
             self.assertEqual(result["url"], "https://codefun2000.com/p/P0002")
             self.assertEqual(result["readback"]["testdata_files"],
@@ -259,13 +313,16 @@ class QuestionLifecycleTests(unittest.TestCase):
                                              "topicsMap": {"机器学习基础": ["模型评估"]}}})
             if name == "oj_get_problems_with_solutions":
                 self.assertEqual(args["pids"], ["P99"])
-                return tool_result({"data": [{"pid": "P99", "content": state["statement"]}]})
+                return tool_result({"data": [{"pid": "P99", "content": state["statement"], "difficulty": state.get("difficulty", 5)}]})
             self.assertEqual(args["pid"], "P99")
             if name == "oj_get_problem":
                 if args["view"] == "testdata":
                     return tool_result({"files": {"config.yaml": f"questions:\n  - qid: 42\n    # bank item\n    score: {state['score']}\n"}})
                 if args["view"] == "statement":
                     return tool_result({"data": ""})
+                if args["view"] == "solution" and not state["solution"]:
+                    return tool_result({"status": 200,
+                                        "details": {"message": "problem P99's admin solution not found"}}, True)
                 return tool_result({"data": state[args["view"]]})
             if name in ("oj_create_problem", "oj_update_problem"):
                 self.assertEqual(name, "oj_update_problem")
@@ -289,6 +346,7 @@ class QuestionLifecycleTests(unittest.TestCase):
                     state["question"] = args["questions"][0]
             elif name == "oj_upload_problem_solution":
                 state["solution"].append({"content": args["solution"]})
+                return tool_result("P99 solution upload success")
             return tool_result({"ok": True})
 
         with fake_gateway(handler), patch.dict(os.environ, CF_API_KEY="cfk_local_fixture"):
@@ -305,7 +363,34 @@ class QuestionLifecycleTests(unittest.TestCase):
             self.assertGreaterEqual(state["updates"], 1)
             self.assertIn("待核对", paper.read(self.job / review.REPORT))
             self.assertEqual(state["plan"], [(receipt["batch"], True), (receipt["batch"], False)])
+            self.assertEqual(receipt["readback"]["difficulty"], 5)
+            for actual in (None, 0, 4):
+                state["difficulty"] = actual
+                with self.assertRaisesRegex(ValueError, "难度回读不符"):
+                    publish.publish(self.job, "cfk_local_fixture", "P99", "local-bank")
+                self.assertEqual(json.loads(paper.read(self.job / "上传回执.json"))["phase"], "readback")
+            state["difficulty"] = 5
             state["score"] = 5
             with self.assertRaisesRegex(ValueError, "分值回读不符"):
                 publish.publish(self.job, "cfk_local_fixture", "P99", "local-bank")
             self.assertEqual(json.loads(paper.read(self.job / "上传回执.json"))["phase"], "readback")
+
+    def test_choice_bank_readback_matches_qids_and_rejects_missing_or_duplicate_items(self):
+        def view(kind):
+            self.assertEqual(kind, "testdata")
+            return {"files": {"config.yaml": "questions:\n  - qid: 42\n    score: 6\n  - qid: 81\n    score: 12\n"}}
+
+        first = {"content": "甲？", "options": ["甲", "乙"], "answer": ["A"], "solution": "解析一", "score": 6}
+        second = {"content": "乙？", "options": ["甲", "乙"], "answer": ["A", "B"], "solution": "解析二", "score": 12}
+        rows = [{**second, "qid": 81}, {"qid": 7}, {**first, "qid": 42}]
+        tools = {"oj_get_choice_banks"}
+        for items, error in ((rows, None), (rows[:-1], "qid 42.*未在"), (rows + [rows[-1]], "重复的 qid 42")):
+            with self.subTest(error=error), patch.object(publish, "call", return_value={"questions": items}) as call:
+                if error:
+                    with self.assertRaisesRegex(ValueError, error):
+                        publish.verify_choice(view, [first, second], "hw", "cfk_local_fixture", tools)
+                else:
+                    verified = publish.verify_choice(view, [first, second], "hw", "cfk_local_fixture", tools)
+                    self.assertEqual(verified, {"questions": 2, "qids": [42, 81], "question_tool": "oj_get_choice_banks"})
+                call.assert_called_once_with("oj_get_choice_banks", {"bankSlug": "hw", "includeQuestions": True},
+                                             "cfk_local_fixture")

@@ -1,6 +1,6 @@
 type: default
-time: 2000ms
-memory: 512MB
+time: 1000ms
+memory: 256m
 user_extra_files:
   - template.py
   - template.java
@@ -9,12 +9,6 @@ user_extra_files:
   - template.c
   - execute.sh
   - compile.sh
-  - config.yaml
-  - user.cc
-  - user.java
-  - user.py
-  - user.js
-  - user.c
 subtasks:
   - score: 100
     if: []

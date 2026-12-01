@@ -56,7 +56,7 @@ codex plugin add codefun-workstation@codefun-workstation-local
 
 ### 测试
 
-安装 `requests pillow playwright`，准备编译器和截图浏览器后，在本仓库根目录执行 `python -m unittest discover -s tests -v`。上传回归测试使用本地模拟 MCP 服务，配图测试启动真实本地浏览器。
+安装 `requests pyyaml pillow playwright`，准备编译器和截图浏览器后，在本仓库根目录执行 `python -m unittest discover -s tests -v`。上传回归测试使用本地模拟 MCP 服务，配图测试启动真实本地浏览器。
 
 从 OJ 运维台迁移功能时，用同一份输入对照运维台的实际产物。文案比较全文，ZIP 比较成员、顺序和文件内容，校验比较通过项、警告和失败原因，发布比较 MCP 请求及回读字段。模拟网关须覆盖真实响应的变体和部分失败。任何有意改变的行为都在测试或说明中写明。只测文件存在、尺寸正确或模拟请求成功，无法证明迁移结果一致。
 

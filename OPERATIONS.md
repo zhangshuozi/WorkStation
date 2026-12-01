@@ -59,3 +59,7 @@
 - 小红书素材根据同一批正式题包生成，包含可编辑文案、固定封面、三道完整题面及末题题解预览。
 
 [华为 OD 题库](https://codefun2000.com/problemset/hwod) · [WorkStation 版本记录](CHANGELOG.md)
+
+## 七、复用本次排查经验
+
+按题型选取转录、定级、验题、公开和归档的验收项。回归案例和失败后的恢复方法随插件分发，见[出题验收的证据与恢复方法](plugins/screenshot-problems/skills/make-paper/references/migration-verification.md#出题验收的证据与恢复方法)。

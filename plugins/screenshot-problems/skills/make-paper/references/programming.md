@@ -3,3 +3,25 @@
 所有成品放 problem/。标题.txt 写“标题：”“难度：”“算法标签：”。OD 的标题只写原题名，场次序号决定发布分值。题解.md 按 ref/题解模板.md 和对应代码模式的规范撰写，含五种语言的实现与复杂度。华为校招优先使用基础枚举、贪心、搜索、动态规划、图或常用数据结构；需要高级算法时同时说明可用的小规模朴素解。生成规定的一句话.txt、独立造数器 gen.py、data/README.md 及 10 组配对的 .in 和 .out，data/selftest.json 逐条对应发布题面的公开样例。ACM 运行 std.py、std.cpp、Main.java；核心代码题另有 std.js、std.c，将 ref/核心代码模式模板 中的配置、模板、用户壳和脚本按实际函数接口、样例协议适配到 data/，保留编译及执行脚本原字节。
 
 最优化题用小规模穷举对照并构造并列决策及反例；计数题估算最大值并测试语言整数边界。用独立期望运行各语言，再由 finish 复验。报告编译器缺失、超时或分歧，已知错误的题保留为待修订。
+
+## 核心代码题的 v1 数据包
+
+在任务目录运行 `python ref/core_io.py copy-core problem`，同步统一的 compile.sh、execute.sh、config.yaml 和服务端标程。先写好函数版标程，优先 problem/std.py，C++ 可使用 problem/std.cpp。保留 data/user.* 供 IDE 读取。沙箱附加文件只列两份脚本和五份 template.*。C++14 O2 分支必须启用 -O2。修改题目限时、内存或测试点时，保留这七项和五个语言键。
+
+在 problem/gen.py 中从任务的 ref 目录导入共用函数。以函数签名和独立算出的公开样例作为唯一数据源；从 Markdown 抓取的内容不得用来生成或覆盖自测。
+
+```python
+from pathlib import Path
+import sys
+
+problem = Path(__file__).resolve().parent
+sys.path.insert(0, str(problem.parent / "ref"))
+from core_io import emit_core_io
+
+emit_core_io(problem / "data", [{"name": "s", "type": "string"}, {"name": "k", "type": "int"}],
+             "int", [{"args": ['"ABAB"', "2"], "expected": "4"}])
+```
+
+生成 core_io.json 和兼容的 selftest.json。协议 version 为 1，params 按 user.py、user.cc 和 user.java 的函数签名顺序填写 1～16 项，samples 填 1～5 组。args 和 expected 均为字面量字符串。华为 OD 默认 comma-line，字符串参数含英文双引号；每行一个参数的题使用 input_format="lines"。隐藏测例和公开自测沿用同一套序列化规则。
+
+运行 finish，核对五语言和服务端标程的实际输出；上传后逐文件回读 data/core_io.json、data/selftest.json、data/std.py 或对应的 C++ 文件。测试站 IDE 验收时，切换五种模板、参数/文本输入和自定义样例，核对自动预期输出、错误行映射，并检查浏览器响应未下发标程。模拟 MCP 回读只验数据包。已上线老题沿用平台兼容逻辑。
