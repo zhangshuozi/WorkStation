@@ -14,20 +14,29 @@ CodeFun 的截图出题、OJ 发布与 OD 小红书素材插件。
 
 ### 安装
 
-在此仓库根目录运行：
+Codex 在此仓库根目录运行：
 
 ```sh
 codex plugin marketplace add .
 codex plugin add codefun-workstation@codefun-workstation-local
 ```
 
+Antigravity 可从 GitHub 安装同一份出题技能。
+
+```sh
+agy plugin install https://github.com/zhangshuozi/WorkStation
+agy plugin list
+```
+
+两个客户端共用仓库内的 `plugins/screenshot-problems/skills/make-paper`。本地校验可离线运行；生产只读回查通过 OJ MCP，需要可访问的 `OJ_MCP_URL` 和运行进程中的 `CF_API_KEY`。
+
 ### 使用
 
-在新的 Codex 对话选择 CodeFunWorkStation，附上图片或目录，输入「用 CodeFunWorkStation 按华为 OD 历史标准生成完整题包」。每组产出工作台格式的 ZIP 和本地校验报告。支持 Codex 直接读图，也可通过环境变量 `OPENAI_API_KEY` 或本机隐藏输入启用 OpenAI 视觉草稿。详见[使用流程](plugins/screenshot-problems/skills/make-paper/SKILL.md)和[公司规则](plugins/screenshot-problems/skills/make-paper/references/profiles.md)。
+在新的客户端对话选择 CodeFunWorkStation，附上图片或目录，输入「用 CodeFunWorkStation 按华为 OD 历史标准生成完整题包」。每组产出工作台格式的 ZIP 和本地校验报告。支持客户端直接读图，也可通过环境变量 `OPENAI_API_KEY` 或本机隐藏输入启用 OpenAI 视觉草稿。详见[使用流程](plugins/screenshot-problems/skills/make-paper/SKILL.md)和[公司规则](plugins/screenshot-problems/skills/make-paper/references/profiles.md)。
 
 ### 审核与回溯
 
-每题保留自己的目录。Codex 会在转录锁稿后、首次打包前停下来供审核。每次停下时给出题目目录、当前阶段、检查点和继续指令。可在同一目录修改后继续，或从某个检查点恢复到新目录。
+每题保留自己的目录。技能会在转录锁稿后、首次打包前停下来供审核。每次停下时给出题目目录、当前阶段、检查点和继续指令。可在同一目录修改后继续，或从某个检查点恢复到新目录。
 
 从 `plugins/screenshot-problems/skills/make-paper` 运行以下命令。命令中的目录和检查点编号用实际值替换。
 
@@ -46,11 +55,15 @@ codex plugin add codefun-workstation@codefun-workstation-local
 
 获得实际发布授权后运行 `python scripts/publish.py --job 题目目录`。用 `CF_API_KEY` 或 `--ask-key` 提供 OJ 密钥。网关使用 `OJ_MCP_URL`，默认走本机 `http://127.0.0.1:8787/mcp`。可用 `--pid` 指定新题题号，省略时查找空闲题号。用户授权更新指定链接时，使用 `--target-url https://codefun2000.com/p/P题号`。选择题集合无法自动唯一确定时传 `--bank`。
 
-编程题发布后回读题面、官方题解和测试文件。选择题另回读题库小题的题干、选项、答案、解析和分值。回读通过后同一次发布通过 MCP 解除隐藏，并以公开题号清单确认。`上传回执.json` 保存题号、公开链接、题包指纹、发布阶段和回读统计。同一题已确认的步骤可用原目录继续。建题结果不明确时先核对 OJ 和回执。
+编程题发布后回读题面、官方题解及全部测试文件，逐一核对名称和内容。选择卷按配置中的题序和分值核对每道小题的 QID、题型、题干、选项、答案和解析。公开后回查 PID 的 `hidden` 字段和公开题号清单。
+
+上传后需要审稿或归档时，先传 `--stage-only`。若指定华为场次，加 `--chapter "完整章节名"`。暂存回执保留 PID 和题包指纹，从原目录重试仍会停在隐藏阶段。归档操作通过 MCP 核对并更新目标题库章节，取得公开授权后在同一任务运行 `--release`。插件在公开前后核对该章节里的题号和位置。续传使用原来的 `上传回执.json`。
+
+用户指定只更新已有整题时，使用 `--existing-only` 配合目标链接或 PID。目标题号查不到会停在预检，重试沿用原回执中的限制。仅改一个字段时直接通过对应 MCP 工具更新该字段并回读。
 
 ### 上传后复核和 OD 小红书素材
 
-每次上传生成 `OJ回读题面.md` 和 `上传后核对.md`。Codex 会继续对照原截图、转录和成稿。任何题型遇到模糊、缺页、转录差异或未处理内容，报告会记录位置、原因、差异及改进方法。需要人核对的条目会标为待确认。详见[复核流程和 JSON 字段](plugins/screenshot-problems/skills/make-paper/SKILL.md)。
+隐藏暂存后可查看 `OJ回读题面.md`。公开验证完成后生成 `上传后核对.md`。Codex 会继续对照原截图、转录和成稿。任何题型遇到模糊、缺页、转录差异或未处理内容，报告会记录位置、原因、差异及改进方法。需要人核对的条目会标为待确认。详见[复核流程和 JSON 字段](plugins/screenshot-problems/skills/make-paper/SKILL.md)。
 
 用户确认 OD 题目后，可说「我要出小红书」或指定要生成的场次。文案和图片编号与 OJ 运维台的场次「生成文案」一致。素材包包括可编辑文案、固定封面、1080 像素宽的题面图、末题题解预览和来源报告。命令为 `python scripts/xhs.py --job 题目目录 --job 另一题目录 --out 新素材目录`。截图需安装 `pillow playwright` 和本机 Edge、Chrome 或 Playwright Chromium。
 

@@ -3,16 +3,18 @@ import re
 
 def config_rows(text):
     """Read the qid and score entries written by the OJ choice publisher."""
-    rows = []
-    for line in text.splitlines():
-        item = re.match(r"^\s*-\s*qid:\s*([0-9]+)\b", line)
-        if item:
-            rows.append([int(item[1]), None])
-        elif rows:
-            score = re.match(r"^\s+score:\s*([0-9]+)\b", line)
-            if score:
-                rows[-1][1] = int(score[1])
-    return rows
+    import yaml
+    try:
+        config = yaml.safe_load(text)
+    except yaml.YAMLError as error:
+        raise ValueError("选择题 config.yaml 解析失败。") from error
+    if isinstance(config, dict) and "answers" in config and "questions" not in config:
+        raise ValueError("此卷为卷内答案配置，请按题序核对 answers 中的答案和分值。")
+    rows = config.get("questions") if isinstance(config, dict) else None
+    if not isinstance(rows, list) or any(not isinstance(row, dict) or type(row.get("qid")) is not int
+                                         or type(row.get("score")) is not int for row in rows):
+        raise ValueError("选择题配置缺少有序 QID 或整数分值。")
+    return [(row["qid"], row["score"]) for row in rows]
 
 
 def _one_match(name, choices):

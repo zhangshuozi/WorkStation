@@ -5,7 +5,6 @@ import json
 import re
 import zipfile
 
-from authoring import mcp_client
 from authoring.workflows import LEVEL_FILE, oj_problem_title
 
 
@@ -38,6 +37,66 @@ def publication(files, params):
 
 
 
+def statement_samples(statement):
+    """Extract labelled I/O blocks, preserving spaces and meaningful blank lines."""
+    lines = statement.replace("\r\n", "\n").split("\n")
+    cases = []
+    current = None
+    numbered = False
+    label = None
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        fence = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+        if fence:
+            mark = fence[1]
+            start = i
+            closing = re.compile(rf" {{0,3}}{mark}{mark[0]}*[ \t]*")
+            while i < len(lines) and not closing.fullmatch(lines[i]):
+                i += 1
+            if i == len(lines):
+                raise ValueError(f"题面第 {start} 行的代码围栏未闭合。")
+            if label:
+                current[label] = "\n".join(lines[start:i])
+                label = None
+            i += 1
+            continue
+        if label and line.startswith("    "):
+            block = [line[4:]]
+            while i < len(lines) and lines[i].startswith("    "):
+                block.append(lines[i][4:])
+                i += 1
+            current[label] = "\n".join(block)
+            label = None
+            continue
+        if not line.strip():
+            continue
+        heading = re.match(r"^ {0,3}#{1,6}[ \t]+(.+)", line)
+        title = (heading[1] if heading else line).strip().strip("*").strip()
+        if heading and re.fullmatch(r"(?:样例|示例)[ \t]*(?:[0-9一二三四五六七八九十]+.*)?", title):
+            # A bare “样例” heading may just introduce numbered subheadings.
+            if current is not None and (current or numbered):
+                cases.append(current)
+            current = {}
+            numbered = title not in ("样例", "示例")
+            label = "input" if numbered else None
+        elif current is not None and title.strip("*：: ") in ("输入", "输出"):
+            label = "input" if "输入" in title else "output"
+            if label in current:
+                raise ValueError(f"题面样例第 {i} 行有重复的输入或输出。")
+        elif current is not None and re.fullmatch(r"(?:样例|结果)?(?:说明|解释)[：:]?", title):
+            if current or numbered:
+                cases.append(current)
+            current = None
+            label = None
+        else:
+            label = None
+    if current is not None and (current or numbered):
+        cases.append(current)
+    return cases
+
+
 def check_programming_assets(statement, solution, data):
     """核对实际待上传的题解正文和平台自测。"""
     correct = solution.split("# 正确解法", 1)[-1]
@@ -58,16 +117,15 @@ def check_programming_assets(statement, solution, data):
         from authoring.core_io import selftests
         if selftests(json.loads(data["core_io.json"])) != tests:
             raise ValueError("核心代码的自测与结构化协议不一致。")
-        return
-    sections = re.split(r"^##[ \t]+样例[^\n]*$", statement, flags=re.M)[1:]
-    if sections and len(sections) != len(tests):
+    sections = statement_samples(statement)
+    if len(sections) != len(tests):
         raise ValueError("selftest.json 与题面样例组数不同。")
-    for i, (section, case) in enumerate(zip(sections, tests), 1):
-        values = re.findall(r"^(?:#{1,6}[ \t]+)?(输入|输出)[ \t：:]*\n\s*```[^\n]*\n(.*?)^```", section, re.M | re.S)
-        if [label for label, _ in values] != ["输入", "输出"]:
+    for i, (sample, case) in enumerate(zip(sections, tests), 1):
+        if list(sample) != ["input", "output"]:
             raise ValueError(f"无法核对题面样例 {i} 的输入输出。")
-        for (_, value), key in zip(values, ("input", "output")):
-            if value.rstrip("\n") != case[key].replace("\r\n", "\n").rstrip("\n"):
+        for key, value in sample.items():
+            supplied = case[key].replace("\r\n", "\n")
+            if supplied not in (value, value + "\n"):
                 raise ValueError(f"题面样例 {i} 与 selftest.json 的 {key} 不一致。")
 
 
@@ -76,6 +134,8 @@ def split_tags(text):
 
 
 def exported_tags(key, pid):
+    from authoring import mcp_client
+
     try:
         result = mcp_client.call_tool("oj_download_problem_zip",
                                       {"pid": pid, "domainId": "system"}, key, timeout=20)

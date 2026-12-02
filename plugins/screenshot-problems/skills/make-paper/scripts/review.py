@@ -47,6 +47,9 @@ def write_report(job, state):
              "- OJ 回读：题包内容已核对，题号已出现在公开清单。",
              "- 原图复核：" + {"pending": "待核对", "matched": "已核对，等待用户确认",
                               "confirmed": "用户已确认"}[status]]
+    chapter = state.get("readback", {}).get("chapter")
+    if chapter:
+        lines.append(f"- 场次归属｜{chapter['slug']} / {chapter['title']}，第 {chapter['position']} 题")
     if result.get("comparison"):
         lines.append(f"- 核对记录：{result['comparison']}")
     if result.get("confirmation"):

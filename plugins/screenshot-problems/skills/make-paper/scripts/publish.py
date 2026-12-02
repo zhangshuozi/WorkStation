@@ -19,7 +19,7 @@ import review
 import oj_format
 from authoring import choice
 from authoring import mcp_client as gateway
-from authoring.workflows import track_cn
+from authoring.workflows import is_huawei_campus, is_huawei_od, track_cn
 
 
 OJ_BASE_URL = "https://codefun2000.com"
@@ -141,12 +141,16 @@ def verify_choice(view, questions, bank, key, tools):
                 bank_questions[qid] = item
 
     for index, ((qid, score), question) in enumerate(zip(rows, questions), 1):
+        if "qid" in question and qid != question["qid"]:
+            raise ValueError(f"第 {index} 题应复用 QID {question['qid']}，卷面回读为 {qid}。")
         if tool == CHOICE_QUESTION_TOOL:
             remote = call(tool, {"bankSlug": bank, "qid": qid}, key).get("question")
         else:
             remote = bank_questions.get(qid)
         if not isinstance(remote, dict) or not remote or remote.get("qid", qid) != qid:
             raise ValueError(f"第 {index} 道选择题（qid {qid}）未在集合 {bank} 中回读到。")
+        if "type" in question and remote.get("type") != question["type"]:
+            raise ValueError(f"第 {index} 道选择题（qid {qid}）单选或多选题型回读不符。")
         if score != question["score"] or any(
             remote.get(field) != question[field] for field in ("options", "answer")
         ) or any(not same_markdown(remote.get(field), question[field]) for field in ("content", "solution")):
@@ -154,9 +158,11 @@ def verify_choice(view, questions, bank, key, tools):
     return {"questions": len(qids), "qids": qids, "question_tool": tool}
 
 
-def release_choice_plan(state, key):
+def release_choice_plan(state, questions, key):
     ref = {"kind": "choice-paper", "batchKey": state["batch"]}
-    expected = {"pid": state["pid"], "batchKey": state["batch"], "qids": state["readback"]["qids"]}
+    # The service includes only newly created bank questions in the release plan.
+    new_qids = [qid for qid, question in zip(state["readback"]["qids"], questions) if "qid" not in question]
+    expected = {"pid": state["pid"], "batchKey": state["batch"], "qids": new_qids}
 
     def read_plan():
         plan = call("oj_get_release_plan", ref, key).get("plan") or {}
@@ -184,7 +190,7 @@ def verify_nonai_submissions(job, state, solution, key):
         if saved.get("accepted") is True and saved.get("rid"):
             continue
         if saved.get("pending"):
-            raise ValueError(f"{language} 上次交题结果待核实，请核对 RID 后续传。")
+            raise ValueError(f"{language} 上次交题结果待核实，RID {saved.get('rid') or '尚未返回'}。请核对已有提交记录。")
         if not username or not password:
             raise ValueError("华为非 AI 三语言线上验题需要配置交题账号 CF_UNAME 和 CF_PASSWORD。")
         blocks = re.findall(rf"^```{language}[ \t]*\n(.*?)^```[ \t]*$", correct, re.M | re.S)
@@ -192,22 +198,63 @@ def verify_nonai_submissions(job, state, solution, key):
             raise ValueError(f"无法唯一确定 {language} 正解代码。")
         records[language] = {"pending": True}
         atomic_json(journal, state)
-        response = gateway.call_tool("oj_submit_code", {"domainId": "system", "pid": state["pid"],
-                        "uname": username, "password": password, "lang": platform,
-                        "code": blocks[0], "timeoutMs": 180000}, key, timeout=240)
-        result = response.get("result") or {}
+        try:
+            response = gateway.call_tool("oj_submit_code", {"domainId": "system", "pid": state["pid"],
+                            "uname": username, "password": password, "lang": platform,
+                            "code": blocks[0], "timeoutMs": 180000}, key, timeout=240)
+        except gateway.ToolError as error:
+            if not isinstance(error.details, dict) or not error.details.get("rid"):
+                raise
+            response = {"rid": error.details["rid"]}
+        if not isinstance(response, dict):
+            raise ValueError(f"{language} 评测回执格式异常，请核对已有提交记录。")
+        result = response.get("result") if isinstance(response.get("result"), dict) else {}
         rid = result.get("rid") or response.get("rid")
         accepted = result.get("isAccepted")
-        if not rid or not isinstance(accepted, bool):
-            raise ValueError(f"{language} 评测回执缺少 RID 或判定结果，请核对提交记录。")
+        if not rid:
+            raise ValueError(f"{language} 评测回执缺少 RID，请核对已有提交记录。")
+        if not isinstance(accepted, bool) or response.get("ok") is False:
+            records[language] = {"rid": rid, "pending": True}
+            atomic_json(journal, state)
+            history.record(job, "upload", "judge-pending", pid=state["pid"], language=language, rid=rid)
+            raise ValueError(f"{language} 已收到 RID {rid}，最终判定待回查。")
         records[language] = {"rid": rid, "accepted": accepted, "score": result.get("score")}
+        status = result.get("status")
+        if isinstance(status, dict):
+            records[language]["status"] = status.get("name") or status.get("code")
+        failed = result.get("firstFailedCase")
+        if isinstance(failed, dict):
+            records[language]["first_failed_case"] = failed.get("id")
         atomic_json(journal, state)
         history.record(job, "upload", "judge-result", pid=state["pid"], language=language, **records[language])
         if not accepted:
-            raise ValueError(f"{language} 未通过线上评测，记录 {rid}。")
+            raise ValueError(f"{language} 未通过线上评测，记录 {rid}，判定 {records[language].get('status') or '见提交记录'}。")
 
 
-def publish(job,key,pid=None,bank=None,target_url=None):
+def verify_chapter(key, slug, title, pid):
+    result = call("oj_get_problem_set", {"domainId": "system", "psid": slug, "view": "dag"}, key)
+    chapters = result.get("dag")
+    if result.get("abbreviation") != slug or not result.get("psid") or not isinstance(chapters, list):
+        raise ValueError(f"未读回 {slug} 的完整章节。")
+    matches = [c for c in chapters if isinstance(c, dict) and c.get("title") == title]
+    members = matches[0].get("pids") if len(matches) == 1 else None
+    if not isinstance(members, list) or members.count(pid) != 1:
+        raise ValueError(f"{pid} 的场次归属待核对：{slug} / {title}。")
+    return {"psid": result["psid"], "slug": slug, "title": title, "position": members.index(pid) + 1}
+
+
+def check_chapter_target(title, date, track):
+    match = re.match(r"^(\d{4})年(\d{1,2})月(\d{1,2})日", title)
+    if match:
+        year, month, day = map(int, match.groups())
+        if date != f"{year:04}-{month:02}-{day:02}":
+            raise ValueError("目标章节日期与题包场次不同。")
+    direction = re.search(r"(非\s*)?AI\s*方向", title, re.I)
+    if direction and track in {"ai", "nonai"} and bool(direction[1]) != (track == "nonai"):
+        raise ValueError("目标章节的 AI 或非 AI 方向与题包不同。")
+
+
+def publish(job,key,pid=None,bank=None,target_url=None,*,stage_only=None,chapter=None,existing_only=False):
     if not key or key.startswith("sk-"):
         raise ValueError("上传需要 OJ API Key。请设置 CF_API_KEY 或用 --ask-key 隐藏输入。")
     p,files,digest=checked(job)
@@ -222,7 +269,8 @@ def publish(job,key,pid=None,bank=None,target_url=None):
     questions = []
     if quiz:
         pack = json.loads(files["选择题.json"])
-        questions = [{**{field: q[field] for field in ("options", "score", "answer", "solution")},
+        questions = [{**{field: q[field] for field in ("options", "score", "answer", "solution", "type")},
+                      **({"qid": q["qid"]} if q.get("qid") is not None else {}),
                       "content": q["stem"], "tag1": q.get("tag1", ""), "tag2": q.get("tag2", ""),
                       "difficulty": int(q.get("difficulty") or 5)} for q in pack["questions"]]
         if any(not isinstance(q["score"], int) or q["score"] <= 0 for q in questions):
@@ -239,19 +287,38 @@ def publish(job,key,pid=None,bank=None,target_url=None):
         raise ValueError("题号格式应为 P 加正整数。")
     journal=job/"上传回执.json"
     state=json.loads(paper.read(journal)) if journal.exists() else {}
+    if stage_only is False and not state:
+        raise ValueError("--release 需要已有上传回执，请核对任务目录。")
+    if existing_only and not pid and not state:
+        raise ValueError("仅更新已有题时须提供 PID 或目标链接。")
+    existing_only = existing_only or state.get("existing_only", False)
+    if chapter is not None and (not chapter.strip() or state.get("expected_chapter") not in (None, chapter)):
+        raise ValueError("目标章节为空或与原回执不一致，请核对场次。")
+    chapter = chapter or state.get("expected_chapter")
+    slug = "hwod" if is_huawei_od(p) else "hw" if is_huawei_campus(p) else None
+    if chapter and not slug:
+        raise ValueError("按场次核对需要华为校招或 OD 任务。")
+    if chapter:
+        check_chapter_target(chapter, date, p.get("huawei_track"))
+    if stage_only is None:
+        stage_only = state.get("stage_only", False)
     endpoint = hashlib.sha256(gateway.mcp_url().encode()).hexdigest()
     if state and (state["digest"]!=digest or state["date"]!=date or state["origin"]!=origin or
                   state["endpoint"]!=endpoint or pid and pid!=state["pid"] or bank and state.get("bank")!=bank):
         raise ValueError("已有回执对应其他题包、题号、场次或网关，请先核对。")
     tools=gateway.list_tools(key)
-    needed={"oj_create_problem","oj_get_problem","oj_upload_problem_solution",
+    needed={"oj_get_problem","oj_upload_problem_solution",
             "oj_update_problem", "oj_list_problem_ids", "oj_get_problems_with_solutions"}
+    if not existing_only:
+        needed.add("oj_create_problem")
     if quiz:
         needed.update(("oj_publish_choice_paper", CHOICE_BANK_TOOL))
     else:
         needed.add("oj_upload_problem_testdata")
-    if not quiz and p.get("huawei_track") == "nonai":
+    if not quiz and p.get("huawei_track") == "nonai" and not stage_only:
         needed.add("oj_submit_code")
+    if chapter and not stage_only:
+        needed.add("oj_get_problem_set")
     if not needed.issubset(tools):
         raise ValueError("OJ 网关缺少 "+", ".join(sorted(needed-tools)))
     bank=bank or state.get("bank")
@@ -282,7 +349,15 @@ def publish(job,key,pid=None,bank=None,target_url=None):
         state=dict(pid=pid or next_pid(key),digest=digest,date=date,origin=origin,bank=bank,
                    batch="screens-"+uuid.uuid4().hex,phase="new",endpoint=endpoint,auto_pid=not pid,
                    allow_update=bool(target_url))
-        atomic_json(journal,state)
+    if existing_only:
+        state["allow_update"] = True
+        state["existing_only"] = True
+    if stage_only and state["pid"] in problem_ids(key, include_hidden=False):
+        raise ValueError(f"{state['pid']} 已公开，不能作为隐藏暂存目标。")
+    state["stage_only"] = stage_only
+    if chapter:
+        state["expected_chapter"] = chapter
+    atomic_json(journal,state)
     base={"domainId":"system","pid":state["pid"]}
     def invoke(name,**args):
         try:
@@ -339,6 +414,8 @@ def publish(job,key,pid=None,bank=None,target_url=None):
             state["pid"] = next_pid(key)
             base["pid"] = state["pid"]
             atomic_json(journal,state)
+        if existing_only and not exists:
+            raise ValueError(f"仅更新已有题，但 MCP 未读到 {state['pid']}。请核对题号或访问权限。")
         if exists and not quiz:
             remote_files = view("testdata").get("files")
             if not isinstance(remote_files, dict) or set(remote_files) - data.keys():
@@ -353,7 +430,9 @@ def publish(job,key,pid=None,bank=None,target_url=None):
         if state["phase"] == "created":
             payload = dict(questions=questions, bankSlug=bank, batchKey=state["batch"],
                            scores={"single": 6, "multi": 12}, releaseAt=None)
-            invoke("oj_publish_choice_paper", **payload, dryRun=True)
+            preview = invoke("oj_publish_choice_paper", **payload, dryRun=True)
+            if stage_only and (preview.get("release") or {}).get("releaseAt"):
+                raise ValueError("选择卷已有自动公开时间，请核对发布计划后再暂存。")
             phase("writing-paper")
             submitted = invoke("oj_publish_choice_paper", **payload)
             if submitted.get("plan") is not None:
@@ -412,6 +491,12 @@ def publish(job,key,pid=None,bank=None,target_url=None):
         history.record(job, "upload", "choice-questions-verified", bank=bank, **choice_readback)
     else:
         got=view("testdata").get("files",{})
+        if not isinstance(got, dict):
+            raise ValueError("测试数据回读格式异常。")
+        extra = sorted(got.keys() - data.keys())
+        if extra:
+            history.record(job, "upload", "unexpected-testdata", pid=base["pid"], files=extra)
+            raise ValueError("远端含题包之外的测试文件，请核对：" + "、".join(extra))
         if any(normalized(got.get(n))!=v for n,v in data.items()):
             phase("solution")
             raise ValueError("测试数据回读不一致。可重试以补传缺失文件。")
@@ -444,13 +529,26 @@ def publish(job,key,pid=None,bank=None,target_url=None):
         history.record(job, "upload", "difficulty-mismatch", pid=base["pid"], expected=expected, actual=actual)
         raise ValueError(f"{base['pid']} 难度回读不符：预期 {expected}，读到 {actual!r}。请核对后续传。")
     state["readback"]["difficulty"] = actual
+    state["url"] = f"{OJ_BASE_URL}/p/{state['pid']}"
+    if stage_only:
+        if rows[0].get("hidden") is not True or state["pid"] in problem_ids(key, include_hidden=False):
+            raise ValueError(f"{state['pid']} 的隐藏状态未能确认。")
+        state["public"] = False
+        phase("staged")
+        return state
+    if chapter:
+        observed = verify_chapter(key, slug, chapter, base["pid"])
+        before = state.setdefault("chapter_before_release", observed)
+        if observed != before:
+            raise ValueError(f"{state['pid']} 的场次或题序已改变，请核对原回执。")
+        state["readback"]["chapter"] = observed
     if not quiz and p.get("huawei_track") == "nonai":
         verify_nonai_submissions(job, state, solution, key)
     phase("opening")
     if use_choice_plan or state.get("choice_plan"):
         if not CHOICE_PLAN_TOOLS <= tools:
             raise ValueError("选择题卷面已生成发布计划，当前网关缺少操作该计划的工具。")
-        release_choice_plan(state, key)
+        release_choice_plan(state, questions, key)
         if state["pid"] not in problem_ids(key, include_hidden=False):
             raise ValueError(f"网关未在公开题号清单中返回 {state['pid']}，请核对发布计划。")
         state["choice_plan"] = True
@@ -458,8 +556,18 @@ def publish(job,key,pid=None,bank=None,target_url=None):
         invoke("oj_update_problem", hidden=False)
         if state["pid"] not in problem_ids(key, include_hidden=False):
             raise ValueError(f"网关未在公开题号清单中返回 {state['pid']}，请检查公开权限后重试。")
+    public_details = call("oj_get_problems_with_solutions", {"domainId": base["domainId"], "pids": [base["pid"]]}, key)
+    matches = [row for row in public_details.get("data", []) if isinstance(row, dict) and row.get("pid") == base["pid"]]
+    if len(matches) != 1 or matches[0].get("hidden") is not False:
+        raise ValueError(f"{state['pid']} 的公开清单与 hidden 回读未能共同确认公开。")
     state["public"] = True
-    state["url"] = f"{OJ_BASE_URL}/p/{state['pid']}"
+    if chapter:
+        state["readback"].pop("chapter")
+        phase("public")
+        state["readback"]["chapter"] = verify_chapter(key, slug, chapter, base["pid"])
+        if state["readback"]["chapter"] != before:
+            atomic_json(journal, state)
+            raise ValueError(f"{state['pid']} 公开前后的场次或题序发生变化，请核对后续传。")
     phase("verified")
     review.write_report(job, state)
     return state
@@ -471,13 +579,20 @@ def main():
     target = cli.add_mutually_exclusive_group()
     target.add_argument("--pid", help="指定新题的 PID")
     target.add_argument("--target-url", help="按 OJ 题目链接发布到指定位置，可更新该题")
+    cli.add_argument("--existing-only", action="store_true", help="仅更新已存在的目标题号")
     cli.add_argument("--bank")
+    visibility = cli.add_mutually_exclusive_group()
+    visibility.add_argument("--stage-only", dest="stage_only", action="store_true", help="只暂存并回读隐藏题")
+    visibility.add_argument("--release", dest="stage_only", action="store_false", help="继续已暂存题目的公开流程")
+    cli.set_defaults(stage_only=None)
+    cli.add_argument("--chapter", help="公开前后核对华为目标题库的完整章节名和题序")
     cli.add_argument("--ask-key",action="store_true")
     args=cli.parse_args()
     key=getpass.getpass("OJ API Key: ") if args.ask_key else os.environ.get("CF_API_KEY","").strip()
     with history.job_lock(args.job):
         try:
-            state=publish(args.job,key,args.pid,args.bank,target_url=args.target_url)
+            state=publish(args.job,key,args.pid,args.bank,target_url=args.target_url,
+                          stage_only=args.stage_only,chapter=args.chapter,existing_only=args.existing_only)
         except (ValueError, KeyError, OSError, TypeError) as error:
             # Gateway responses are untrusted and may echo request details.
             detail = (f"网关调用失败（{type(error).__name__}，HTTP {getattr(error, 'status', '未知')}）"
@@ -486,7 +601,10 @@ def main():
                 detail = detail.replace(key, "[已隐藏]")
             history.record(args.job, "upload", "failed", error=detail)
             raise ValueError(detail) from None
-    print(f"已上传、回读并公开 {state['pid']}。\n{state['url']}\n{args.job / review.REPORT}")
+    if state["phase"] == "staged":
+        print(f"{state['pid']} 已隐藏暂存并回读。\n{args.job / '上传回执.json'}")
+    else:
+        print(f"已上传、回读并公开 {state['pid']}。\n{state['url']}\n{args.job / review.REPORT}")
 
 
 if __name__=="__main__":

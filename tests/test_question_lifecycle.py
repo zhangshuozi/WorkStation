@@ -107,10 +107,13 @@ class QuestionLifecycleTests(unittest.TestCase):
         state = {"pid": "P99"}
         replies = [{"rid": str(i), "result": {"isAccepted": accepted}} for i, accepted in
                    enumerate((True, False, True, True))]
+        replies[1]["result"].update(status={"name": "STATUS_TIME_LIMIT_EXCEEDED"}, firstFailedCase={"id": 7})
         with patch.dict(os.environ, CF_UNAME="local", CF_PASSWORD="local"), patch.object(
                 publish.gateway, "call_tool", side_effect=replies) as submit:
             with self.assertRaisesRegex(ValueError, "未通过线上评测"):
                 publish.verify_nonai_submissions(self.job, state, solution, "fixture")
+            self.assertEqual(state["judge"]["cpp"]["first_failed_case"], 7)
+            self.assertEqual(state["judge"]["cpp"]["status"], "STATUS_TIME_LIMIT_EXCEEDED")
             publish.verify_nonai_submissions(self.job, state, solution, "fixture")
             publish.verify_nonai_submissions(self.job, state, solution, "fixture")
             self.assertEqual(submit.call_count, 4)
@@ -124,6 +127,54 @@ class QuestionLifecycleTests(unittest.TestCase):
             publish.oj_format.check_programming_assets(statement, solution.replace("```cpp", "```"), data)
         with self.assertRaisesRegex(ValueError, "不一致"):
             publish.oj_format.check_programming_assets(statement, solution, data)
+
+    def test_core_samples_must_match_the_final_statement_before_packaging(self):
+        self.populate_example()
+        self.cli("reopen")
+        for filename in ("编程题面_原题.md", "题面.md"):
+            face = self.job / "problem" / filename
+            content = paper.read(face)
+            self.assertIn("\n4\n```", content)
+            paper.write(face, content.replace("\n4\n```", "\n5\n```", 1))
+        self.cli("lock")
+        self.assertIn("样例 1", self.cli("finish", ok=False))
+        self.assertFalse((self.job / "题包.zip").exists())
+
+    def test_pending_judge_keeps_rid_and_prevents_duplicate_submission(self):
+        source = "```python\nprint(1)\n```"
+        error = publish.gateway.ToolError("timeout", details={"rid": "R41"})
+        for reply in (error, {"ok": False, "rid": "R41"}):
+            state = {"pid": "P99"}
+            with self.subTest(reply=type(reply)), patch.dict(os.environ, CF_UNAME="local", CF_PASSWORD="local"), patch.object(
+                    publish.gateway, "call_tool", side_effect=[reply]) as submit:
+                for _ in range(2):
+                    with self.assertRaisesRegex(ValueError, "R41"):
+                        publish.verify_nonai_submissions(self.job, state, source, "fixture")
+                self.assertEqual(submit.call_count, 1)
+                persisted = json.loads(paper.read(self.job / "上传回执.json"))
+                self.assertEqual(persisted["judge"]["python"], {"pending": True, "rid": "R41"})
+
+    def test_choice_plan_tracks_only_created_qids(self):
+        state = {"batch": "test", "pid": "P3", "readback": {"qids": [8, 9]}}
+        plan = {"pid": "P3", "batchKey": "test", "qids": [9], "status": "released"}
+        with patch.object(publish, "call", return_value={"plan": plan}):
+            publish.release_choice_plan(state, [{"qid": 8}, {}], "fixture")
+            with self.assertRaisesRegex(ValueError, "发布计划"):
+                publish.release_choice_plan(state, [{}, {}], "fixture")
+
+    def test_submit_error_envelope_preserves_rid(self):
+        with fake_gateway(lambda *_: tool_result({"ok": False, "rid": "R42"}, True)):
+            with self.assertRaises(publish.gateway.ToolError) as caught:
+                publish.gateway.call_tool("oj_submit_code", {}, "local")
+        self.assertEqual(caught.exception.details["rid"], "R42")
+
+    def test_chapter_target_respects_date_and_direction(self):
+        title = "2026年10月1日-暑期实习-非AI方向"
+        publish.check_chapter_target(title, "2026-10-01", "nonai")
+        with self.assertRaisesRegex(ValueError, "日期"):
+            publish.check_chapter_target(title, "2026-10-02", "nonai")
+        with self.assertRaisesRegex(ValueError, "方向"):
+            publish.check_chapter_target(title, "2026-10-01", "ai")
 
     def test_core_protocol_rejects_corrupt_samples_and_sandbox_leaks(self):
         from authoring import core_io
@@ -168,13 +219,18 @@ class QuestionLifecycleTests(unittest.TestCase):
                 return {"tools": [{"name": name} for name in (
                     "oj_get_problem", "oj_create_problem", "oj_upload_problem_solution",
                     "oj_upload_problem_testdata", "oj_list_problem_ids", "oj_update_problem",
-                    "oj_download_problem_zip", "oj_get_problems_with_solutions")]}
+                    "oj_download_problem_zip", "oj_get_problems_with_solutions", "oj_get_problem_set")]}
             name, args = payload["name"], payload["arguments"]
             if name == "oj_list_problem_ids":
                 return tool_result({"pids": ["P0001", "P0002"] if state["visible"] else ["P0001"]})
             if name == "oj_get_problems_with_solutions":
                 self.assertEqual(args["pids"], ["P0002"])
-                return tool_result({"data": [{"pid": "P0002", "difficulty": state["difficulty"]}]})
+                return tool_result({"data": [{"pid": "P0002", "difficulty": state["difficulty"],
+                                              "hidden": state.get("reported_hidden", not state["visible"])}]})
+            if name == "oj_get_problem_set":
+                self.assertEqual(args["psid"], "hwod")
+                return tool_result({"abbreviation": "hwod", "psid": "fixture-id", "dag": [
+                    {"title": "2026年10月1日", "pids": state.get("chapter_pids", [])}]})
             self.assertEqual(args["pid"], "P0002")
             if name == "oj_download_problem_zip":
                 blob = io.BytesIO()
@@ -217,21 +273,51 @@ class QuestionLifecycleTests(unittest.TestCase):
             return tool_result({"ok": True})
 
         with fake_gateway(handler):
+            missing = self.root / "existing-only"
+            shutil.copytree(self.job, missing)
+            for kwargs in ({"pid": "P0002", "existing_only": True}, {}):
+                with self.assertRaisesRegex(ValueError, "仅更新已有题"):
+                    publish.publish(missing, "cfk_local_fixture", **kwargs)
+            self.assertEqual(counts["create"], 0)
+            with self.assertRaisesRegex(ValueError, "已有上传回执"):
+                publish.publish(self.job, "cfk_local_fixture", stage_only=False)
             with self.assertRaisesRegex(publish.gateway.ToolError, "temporary"):
-                publish.publish(self.job, "cfk_local_fixture")
+                publish.publish(self.job, "cfk_local_fixture", stage_only=True, chapter="2026年10月1日")
             self.assertEqual(json.loads(paper.read(receipt))["phase"], "solution")
+            state["testdata"]["obsolete.out"] = ""
+            with self.assertRaisesRegex(ValueError, "obsolete.out"):
+                publish.publish(self.job, "cfk_local_fixture")
+            del state["testdata"]["obsolete.out"]
+            for _ in range(2):
+                staged = publish.publish(self.job, "cfk_local_fixture")
+                self.assertEqual(staged["phase"], "staged")
+                self.assertIs(staged["public"], False)
+            with self.assertRaisesRegex(ValueError, "场次归属待核对"):
+                publish.publish(self.job, "cfk_local_fixture", stage_only=False)
+            self.assertEqual(counts["unhide"], 0)
+            state["chapter_pids"] = ["P0001", "P0002"]
             with self.assertRaisesRegex(ValueError, "公开题号清单"):
                 publish.publish(self.job, "cfk_local_fixture")
             self.assertFalse(json.loads(paper.read(receipt)).get("public", False))
             result = publish.publish(self.job, "cfk_local_fixture")
             self.assertEqual(result["phase"], "verified")
             self.assertTrue(result["public"])
+            self.assertEqual(result["readback"]["chapter"]["position"], 2)
             self.assertTrue({"core_io.json", "selftest.json", "std.py"} <= state["testdata"].keys())
             self.assertEqual(result["ai_tags"], "aligned")
             self.assertEqual(result["url"], "https://codefun2000.com/p/P0002")
             self.assertEqual(result["readback"]["testdata_files"],
                              sum(name.startswith("data/") and name != "data/README.md" for name in files))
             self.assertEqual(publish.publish(self.job, "cfk_local_fixture")["phase"], "verified")
+            state["reported_hidden"] = True
+            with self.assertRaisesRegex(ValueError, "hidden"):
+                publish.publish(self.job, "cfk_local_fixture")
+            del state["reported_hidden"]
+            state["chapter_pids"].reverse()
+            with self.assertRaisesRegex(ValueError, "题序已改变"):
+                publish.publish(self.job, "cfk_local_fixture")
+            state["chapter_pids"].reverse()
+            self.assertTrue(publish.publish(self.job, "cfk_local_fixture")["public"])
         self.assertEqual(counts, {"create": 1, "solution": 1, "data": 2, "unhide": 2})
         self.assertNotIn("cfk_local_fixture", paper.read(self.job / history.LOG))
         self.assertIn("待核对", paper.read(self.job / review.REPORT))
@@ -286,9 +372,14 @@ class QuestionLifecycleTests(unittest.TestCase):
         paper.write(problem / "题解.md", "## T1\n答案：B.乙\n解析：逐项核对。")
         question = {"no": 1, "stem": "结果？", "options": ["甲", "乙"], "type": "single",
                     "answer": ["B"], "solution": "逐项核对。", "score": 6,
-                    "tag1": "机器学习", "tag2": "模型评估"}
+                    "tag1": "机器学习", "tag2": "模型评估", "qid": 42}
         paper.save_json(problem / "选择题.json",
                         {"questions": [question], "statement": statement, "count": 1, "total_score": 6})
+        pack = json.loads(paper.read(problem / "选择题.json"))
+        for value, expected in ((None, True), (0, False), ("42", False), (42, True)):
+            pack["questions"][0]["qid"] = value
+            paper.save_json(problem / "选择题.json", pack)
+            self.assertIs(paper.check_choice(problem)["ok"], expected)
         self.cli("lock")
         self.cli("finish")
         state = {"statement": "已存在的隐藏题面", "solution": [], "plan": [],
@@ -313,7 +404,8 @@ class QuestionLifecycleTests(unittest.TestCase):
                                              "topicsMap": {"机器学习基础": ["模型评估"]}}})
             if name == "oj_get_problems_with_solutions":
                 self.assertEqual(args["pids"], ["P99"])
-                return tool_result({"data": [{"pid": "P99", "content": state["statement"], "difficulty": state.get("difficulty", 5)}]})
+                return tool_result({"data": [{"pid": "P99", "content": state["statement"],
+                                              "hidden": not state["visible"], "difficulty": state.get("difficulty", 5)}]})
             self.assertEqual(args["pid"], "P99")
             if name == "oj_get_problem":
                 if args["view"] == "testdata":
@@ -341,6 +433,8 @@ class QuestionLifecycleTests(unittest.TestCase):
                 self.assertEqual(args["scores"], {"single": 6, "multi": 12})
                 self.assertEqual(args["questions"][0]["tag1"], "机器学习基础")
                 self.assertEqual(args["questions"][0]["tag2"], "模型评估")
+                self.assertEqual(args["questions"][0]["qid"], 42)
+                self.assertEqual(args["questions"][0]["type"], "single")
                 state["plan"].append((args["batchKey"], args.get("dryRun", False)))
                 if not args.get("dryRun"):
                     state["question"] = args["questions"][0]
@@ -352,7 +446,7 @@ class QuestionLifecycleTests(unittest.TestCase):
         with fake_gateway(handler), patch.dict(os.environ, CF_API_KEY="cfk_local_fixture"):
             run = subprocess.run([sys.executable, str(SCRIPT.with_name("publish.py")), "--job",
                                   str(self.job), "--target-url", "https://codefun2000.com/p/P99",
-                                  "--bank", "local-bank"],
+                                  "--bank", "local-bank", "--existing-only"],
                                  env={**os.environ, "PYTHONUTF8": "1"}, capture_output=True,
                                  encoding="utf-8", timeout=20)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
@@ -370,6 +464,10 @@ class QuestionLifecycleTests(unittest.TestCase):
                     publish.publish(self.job, "cfk_local_fixture", "P99", "local-bank")
                 self.assertEqual(json.loads(paper.read(self.job / "上传回执.json"))["phase"], "readback")
             state["difficulty"] = 5
+            state["question"]["type"] = "multi"
+            with self.assertRaisesRegex(ValueError, "题型回读不符"):
+                publish.publish(self.job, "cfk_local_fixture", "P99", "local-bank")
+            state["question"]["type"] = "single"
             state["score"] = 5
             with self.assertRaisesRegex(ValueError, "分值回读不符"):
                 publish.publish(self.job, "cfk_local_fixture", "P99", "local-bank")

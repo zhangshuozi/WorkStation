@@ -191,6 +191,8 @@ def call_tool(name: str, arguments: dict, api_key: str, *, timeout: int = 120, u
             code = str(parsed.get("code") or "")
             msg = str(parsed.get("message") or parsed.get("error") or text_payload[:300])
             details = parsed.get("details")
+            if name == "oj_submit_code" and parsed.get("rid"):
+                details = {**(details if isinstance(details, dict) else {}), "rid": parsed["rid"]}
             if status in (401, 403):
                 raise PermissionError(msg)
             raise ToolError(msg, status=status, code=code, details=details)
