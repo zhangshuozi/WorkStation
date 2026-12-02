@@ -28,6 +28,17 @@ agy plugin install https://github.com/zhangshuozi/WorkStation
 agy plugin list
 ```
 
+Windows 上若直接安装返回 `Access is denied`，可从新拉取的干净仓库导出受 Git 管理的文件，再交给 Antigravity 安装。以下 PowerShell 命令在仓库根目录运行。
+
+```powershell
+$stage = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+git archive --format=zip --output="$stage.zip" HEAD
+Expand-Archive -LiteralPath "$stage.zip" -DestinationPath $stage
+agy plugin validate --strict $stage
+agy plugin install $stage
+agy plugin list
+```
+
 两个客户端共用仓库内的 `plugins/screenshot-problems/skills/make-paper`。本地校验可离线运行；生产只读回查通过 OJ MCP，需要可访问的 `OJ_MCP_URL` 和运行进程中的 `CF_API_KEY`。
 
 ### 使用
