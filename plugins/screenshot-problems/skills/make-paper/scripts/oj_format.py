@@ -97,8 +97,33 @@ def statement_samples(statement):
     return cases
 
 
+def check_switcher_content(markdown):
+    """语言切换器只隐藏代码块，块外的标题会在每个标签下同时显示。"""
+    in_switcher = False
+    fence = ""
+    for line in markdown.splitlines():
+        stripped = line.strip()
+        if fence:
+            if re.fullmatch(re.escape(fence[0]) + "{" + str(len(fence)) + ",}", stripped):
+                fence = ""
+            continue
+        if stripped == "#code-switcher":
+            in_switcher = not in_switcher
+            continue
+        opening = re.match(r"^(`{3,}|~{3,})(.*)$", stripped)
+        if opening:
+            if in_switcher and not opening[2].strip():
+                raise ValueError("切换器中的代码围栏缺少语言标记。")
+            fence = opening[1]
+        elif in_switcher and stripped:
+            raise ValueError("语言切换器内只放带语言标记的代码块；标题和说明请移至切换器外。")
+    if in_switcher:
+        raise ValueError("题解缺少配对的 #code-switcher。")
+
+
 def check_programming_assets(statement, solution, data):
     """核对实际待上传的题解正文和平台自测。"""
+    check_switcher_content(solution)
     correct = solution.split("# 正确解法", 1)[-1]
     blocks = re.findall(r"^```(\w+)[ \t]*\n(.*?)^```[ \t]*$", correct, re.M | re.S)
     present = {lang for lang, code in blocks if code.strip()}

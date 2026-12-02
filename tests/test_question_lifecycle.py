@@ -154,6 +154,19 @@ class QuestionLifecycleTests(unittest.TestCase):
                 persisted = json.loads(paper.read(self.job / "上传回执.json"))
                 self.assertEqual(persisted["judge"]["python"], {"pending": True, "rid": "R41"})
 
+    def test_switcher_rejects_visible_headings_but_preserves_code_comments(self):
+        import oj_format
+
+        valid = "### 代码实现\n#code-switcher\n```python\n### 示例注释\n```\n#code-switcher"
+        oj_format.check_switcher_content(valid)
+        invalid = valid.replace("```python", "### Python\n```python")
+        with self.assertRaisesRegex(ValueError, "切换器内"):
+            oj_format.check_switcher_content(invalid)
+        with self.assertRaisesRegex(ValueError, "语言标记"):
+            oj_format.check_switcher_content(valid.replace("```python", "```"))
+        with self.assertRaisesRegex(ValueError, "配对"):
+            oj_format.check_switcher_content(valid.rsplit("#code-switcher", 1)[0])
+
     def test_choice_plan_tracks_only_created_qids(self):
         state = {"batch": "test", "pid": "P3", "readback": {"qids": [8, 9]}}
         plan = {"pid": "P3", "batchKey": "test", "qids": [9], "status": "released"}

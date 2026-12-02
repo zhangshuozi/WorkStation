@@ -1,7 +1,7 @@
 {
   "name": "codefun-workstation",
   "displayName": "CodeFunWorkStation",
-  "version": "1.2.5",
+  "version": "1.2.7",
   "description": "截图出题、题包校验、OJ 发布与回读。",
   "skills": [
     "./plugins/screenshot-problems/skills/make-paper"

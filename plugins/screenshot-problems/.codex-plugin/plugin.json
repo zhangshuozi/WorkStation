@@ -1,6 +1,6 @@
 {
   "name": "codefun-workstation",
-  "version": "1.2.5",
+  "version": "1.2.7",
   "description": "将截图制作成经过本地校验的编程题包或选择题卷，支持题目回溯、OJ 发布与 OD 小红书素材。",
   "skills": "./skills/",
   "interface": {
