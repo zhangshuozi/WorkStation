@@ -28,4 +28,4 @@ Hermes 负责个人微信收图与回传。Harness 在本机处理持久任务�
 
 本阶段源码基线为 958f50a。本机 Codex 安装缓存和该源码均标为 1.2.7。安装缓存缺少 od_schedule.py 与配套文档，因此备份时同时保留了安装包和源码快照。原工作区的选择题规范另有一个本地补丁，独立归档并在本次知识库整理中纳入版本记录。
 
-[备份标签](https://github.com/zhangshuozi/WorkStation/tree/backup%2F1.2.7-2026-12-02) 包含原安装 ZIP、源码 ZIP、选择题补丁和 SHA-256 清单。取回 ZIP 后先核对清单，再解压到新目录。需要定时交付功能时，从源码版本按[安装说明](../../../../../README.md#安装)安装。需要复现历史安装缓存时，使用 installed.zip 中的原始插件文件。
+[备份标签](https://github.com/zhangshuozi/WorkStation/tree/backup%2F1.2.7-2026-12-02-verified/backups/1.2.7-2026-12-02) 包含原安装 ZIP、源码 ZIP、选择题补丁和 SHA-256 清单。取回 ZIP 后先核对清单，再解压到新目录。需要定时交付功能时，从源码版本按[安装说明](../../../../../README.md#安装)安装。需要复现历史安装缓存时，使用 installed.zip 中的原始插件文件。
