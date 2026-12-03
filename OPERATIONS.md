@@ -67,3 +67,5 @@
 按题型选取转录、定级、验题、公开和归档的验收项。回归案例和失败后的恢复方法随插件分发，见[出题验收的证据与恢复方法](plugins/screenshot-problems/skills/make-paper/references/migration-verification.md#出题验收的证据与恢复方法)。
 
 华为 OD 定时交付使用[定时公开工作流](plugins/screenshot-problems/skills/make-paper/references/od-schedule.md)，按场次、PID 顺序、北京时间和正式题包定位计划及交付回执。
+
+[1.2.7 阶段知识库](plugins/screenshot-problems/skills/make-paper/references/workstation-knowledge.md)汇总出题验收、原图确认、定时交付、版本恢复和 Hermes 接入方案。
