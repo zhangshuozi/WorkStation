@@ -301,7 +301,7 @@ def publish(job,key,pid=None,bank=None,target_url=None,*,stage_only=None,chapter
     if chapter:
         check_chapter_target(chapter, date, p.get("huawei_track"))
     if stage_only is None:
-        stage_only = state.get("stage_only", False)
+        stage_only = True
     endpoint = hashlib.sha256(gateway.mcp_url().encode()).hexdigest()
     if state and (state["digest"]!=digest or state["date"]!=date or state["origin"]!=origin or
                   state["endpoint"]!=endpoint or pid and pid!=state["pid"] or bank and state.get("bank")!=bank):
@@ -582,7 +582,7 @@ def main():
     cli.add_argument("--existing-only", action="store_true", help="仅更新已存在的目标题号")
     cli.add_argument("--bank")
     visibility = cli.add_mutually_exclusive_group()
-    visibility.add_argument("--stage-only", dest="stage_only", action="store_true", help="只暂存并回读隐藏题")
+    visibility.add_argument("--stage-only", dest="stage_only", action="store_true", help="只暂存并回读隐藏题（默认）")
     visibility.add_argument("--release", dest="stage_only", action="store_false", help="继续已暂存题目的公开流程")
     cli.set_defaults(stage_only=None)
     cli.add_argument("--chapter", help="公开前后核对华为目标题库的完整章节名和题序")

@@ -295,7 +295,7 @@ class QuestionLifecycleTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "已有上传回执"):
                 publish.publish(self.job, "cfk_local_fixture", stage_only=False)
             with self.assertRaisesRegex(publish.gateway.ToolError, "temporary"):
-                publish.publish(self.job, "cfk_local_fixture", stage_only=True, chapter="2026年10月1日")
+                publish.publish(self.job, "cfk_local_fixture", chapter="2026年10月1日")
             self.assertEqual(json.loads(paper.read(receipt))["phase"], "solution")
             state["testdata"]["obsolete.out"] = ""
             with self.assertRaisesRegex(ValueError, "obsolete.out"):
@@ -310,9 +310,11 @@ class QuestionLifecycleTests(unittest.TestCase):
             self.assertEqual(counts["unhide"], 0)
             state["chapter_pids"] = ["P0001", "P0002"]
             with self.assertRaisesRegex(ValueError, "公开题号清单"):
-                publish.publish(self.job, "cfk_local_fixture")
+                publish.publish(self.job, "cfk_local_fixture", stage_only=False)
             self.assertFalse(json.loads(paper.read(receipt)).get("public", False))
-            result = publish.publish(self.job, "cfk_local_fixture")
+            self.assertEqual(publish.publish(self.job, "cfk_local_fixture")["phase"], "staged")
+            self.assertEqual(counts["unhide"], 1)
+            result = publish.publish(self.job, "cfk_local_fixture", stage_only=False)
             self.assertEqual(result["phase"], "verified")
             self.assertTrue(result["public"])
             self.assertEqual(result["readback"]["chapter"]["position"], 2)
@@ -321,16 +323,16 @@ class QuestionLifecycleTests(unittest.TestCase):
             self.assertEqual(result["url"], "https://codefun2000.com/p/P0002")
             self.assertEqual(result["readback"]["testdata_files"],
                              sum(name.startswith("data/") and name != "data/README.md" for name in files))
-            self.assertEqual(publish.publish(self.job, "cfk_local_fixture")["phase"], "verified")
+            self.assertEqual(publish.publish(self.job, "cfk_local_fixture", stage_only=False)["phase"], "verified")
             state["reported_hidden"] = True
             with self.assertRaisesRegex(ValueError, "hidden"):
-                publish.publish(self.job, "cfk_local_fixture")
+                publish.publish(self.job, "cfk_local_fixture", stage_only=False)
             del state["reported_hidden"]
             state["chapter_pids"].reverse()
             with self.assertRaisesRegex(ValueError, "题序已改变"):
-                publish.publish(self.job, "cfk_local_fixture")
+                publish.publish(self.job, "cfk_local_fixture", stage_only=False)
             state["chapter_pids"].reverse()
-            self.assertTrue(publish.publish(self.job, "cfk_local_fixture")["public"])
+            self.assertTrue(publish.publish(self.job, "cfk_local_fixture", stage_only=False)["public"])
         self.assertEqual(counts, {"create": 1, "solution": 1, "data": 2, "unhide": 2})
         self.assertNotIn("cfk_local_fixture", paper.read(self.job / history.LOG))
         self.assertIn("待核对", paper.read(self.job / review.REPORT))
@@ -471,25 +473,29 @@ class QuestionLifecycleTests(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             receipt = json.loads(paper.read(self.job / "上传回执.json"))
             self.assertEqual(receipt["readback"]["questions"], 1)
-            self.assertTrue(receipt["public"])
+            self.assertEqual(receipt["phase"], "staged")
+            self.assertIs(receipt["public"], False)
+            self.assertFalse(state["visible"])
             self.assertEqual(receipt["url"], "https://codefun2000.com/p/P99")
             self.assertGreaterEqual(state["updates"], 1)
-            self.assertIn("待核对", paper.read(self.job / review.REPORT))
             self.assertEqual(state["plan"], [(receipt["batch"], True), (receipt["batch"], False)])
+            released = publish.publish(self.job, "cfk_local_fixture", "P99", "local-bank", stage_only=False)
+            self.assertTrue(released["public"])
+            self.assertIn("待核对", paper.read(self.job / review.REPORT))
             self.assertEqual(receipt["readback"]["difficulty"], 5)
             for actual in (None, 0, 4):
                 state["difficulty"] = actual
                 with self.assertRaisesRegex(ValueError, "难度回读不符"):
-                    publish.publish(self.job, "cfk_local_fixture", "P99", "local-bank")
+                    publish.publish(self.job, "cfk_local_fixture", "P99", "local-bank", stage_only=False)
                 self.assertEqual(json.loads(paper.read(self.job / "上传回执.json"))["phase"], "readback")
             state["difficulty"] = 5
             state["question"]["type"] = "multi"
             with self.assertRaisesRegex(ValueError, "题型回读不符"):
-                publish.publish(self.job, "cfk_local_fixture", "P99", "local-bank")
+                publish.publish(self.job, "cfk_local_fixture", "P99", "local-bank", stage_only=False)
             state["question"]["type"] = "single"
             state["score"] = 5
             with self.assertRaisesRegex(ValueError, "分值回读不符"):
-                publish.publish(self.job, "cfk_local_fixture", "P99", "local-bank")
+                publish.publish(self.job, "cfk_local_fixture", "P99", "local-bank", stage_only=False)
             self.assertEqual(json.loads(paper.read(self.job / "上传回执.json"))["phase"], "readback")
 
     def test_choice_bank_readback_matches_qids_and_rejects_missing_or_duplicate_items(self):
