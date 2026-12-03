@@ -213,6 +213,14 @@ class QuestionLifecycleTests(unittest.TestCase):
         (self.job / "input/01.png").write_bytes(b"changed")
         self.assertIn("截图已改变", self.cli("finish", ok=False))
 
+    def test_od_publication_uses_original_index_for_score(self):
+        files = {"编程题面_原题.md": "# 题目内容"}
+        for index, score in ((1, 100), (2, 100), (3, 200)):
+            params = dict(company="华为 OD", index=index, solution_mode="leetcode", rewrite_level="0")
+            for old in ("流水线", f"第{index}题-流水线", "流水线（100分）"):
+                files["标题.txt"] = f"标题：{old}\n难度：3"
+                self.assertEqual(publish.oj_format.publication(files, params)["title"], f"流水线（{score}分）")
+
     def test_programming_upload_resume_and_readback(self):
         self.populate_example()
         self.cli("finish")
@@ -238,7 +246,7 @@ class QuestionLifecycleTests(unittest.TestCase):
                 return tool_result({"pids": ["P0001", "P0002"] if state["visible"] else ["P0001"]})
             if name == "oj_get_problems_with_solutions":
                 self.assertEqual(args["pids"], ["P0002"])
-                return tool_result({"data": [{"pid": "P0002", "difficulty": state["difficulty"],
+                return tool_result({"data": [{"pid": "P0002", "title": state["title"], "difficulty": state["difficulty"],
                                               "hidden": state.get("reported_hidden", not state["visible"])}]})
             if name == "oj_get_problem_set":
                 self.assertEqual(args["psid"], "hwod")
@@ -260,6 +268,8 @@ class QuestionLifecycleTests(unittest.TestCase):
                 self.assertTrue(args["hidden"])
                 self.assertEqual(args["tag"], ["滑动窗口", "计数"])
                 self.assertTrue(args["content"].startswith("# 题目内容\n"))
+                state["title"] = args["title"]
+                self.assertTrue(state["title"].endswith("（100分）"))
                 state["difficulty"] = args["difficulty"]
                 counts["create"] += 1
                 state["statement"] = args["content"]
@@ -309,6 +319,15 @@ class QuestionLifecycleTests(unittest.TestCase):
                 publish.publish(self.job, "cfk_local_fixture", stage_only=False)
             self.assertEqual(counts["unhide"], 0)
             state["chapter_pids"] = ["P0001", "P0002"]
+            with self.assertRaisesRegex(ValueError, "题序"):
+                publish.publish(self.job, "cfk_local_fixture", stage_only=False)
+            state["chapter_pids"].reverse()
+            title = state["title"]
+            state["title"] = "第1题-旧名称"
+            with self.assertRaisesRegex(ValueError, "题名回读"):
+                publish.publish(self.job, "cfk_local_fixture", stage_only=False)
+            self.assertEqual(counts["unhide"], 0)
+            state["title"] = title
             with self.assertRaisesRegex(ValueError, "公开题号清单"):
                 publish.publish(self.job, "cfk_local_fixture", stage_only=False)
             self.assertFalse(json.loads(paper.read(receipt)).get("public", False))
@@ -317,7 +336,7 @@ class QuestionLifecycleTests(unittest.TestCase):
             result = publish.publish(self.job, "cfk_local_fixture", stage_only=False)
             self.assertEqual(result["phase"], "verified")
             self.assertTrue(result["public"])
-            self.assertEqual(result["readback"]["chapter"]["position"], 2)
+            self.assertEqual(result["readback"]["chapter"]["position"], 1)
             self.assertTrue({"core_io.json", "selftest.json", "std.py"} <= state["testdata"].keys())
             self.assertEqual(result["ai_tags"], "aligned")
             self.assertEqual(result["url"], "https://codefun2000.com/p/P0002")

@@ -117,6 +117,10 @@ def live(args, at, key):
         require(len(details) == len(pids) and {r["pid"] for r in details} == set(pids)
                 and all(r.get("hidden") is True for r in details)
                 and set(pids).isdisjoint(publish.problem_ids(key, False)), "预约前须核实全部隐藏")
+        by_pid = {row["pid"]: row for row in details}
+        for params, files, upload in packages:
+            title = publish.oj_format.publication(files, params)["title"]
+            publish.verify_od_title(upload["pid"], title, by_pid[upload["pid"]])
         # Stable across retries; a changed time must never silently create a second plan.
         batch = "hwod-" + hashlib.sha256((session + "|" + ",".join(pids)).encode()).hexdigest()[:24]
         if args.action == "reschedule":
@@ -169,6 +173,7 @@ def live(args, at, key):
     for job, (params, files, upload) in zip(args.job, packages):
         pid = upload["pid"]
         require(review.record_for(job, upload).get("status") == "confirmed", f"{pid} 原图核对尚未确认")
+        publish.verify_od_title(pid, publish.oj_format.publication(files, params)["title"], remote[pid])
         row = xhs.material_row(params, files, upload)
         require(publish.same_markdown(remote[pid]["content"], row["statement"]), f"{pid} 线上题面不符")
         solutions = publish.call("oj_get_problem", dict(domainId="system", pid=pid, view="solution"), key)["data"]

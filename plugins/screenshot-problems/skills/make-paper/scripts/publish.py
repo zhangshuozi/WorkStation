@@ -243,6 +243,11 @@ def verify_chapter(key, slug, title, pid):
     return {"psid": result["psid"], "slug": slug, "title": title, "position": members.index(pid) + 1}
 
 
+def verify_od_title(pid, expected, row):
+    if row.get("title") != expected:
+        raise ValueError(f"{pid} 的 OD 题名回读不符：预期 {expected}，读到 {row.get('title')!r}。")
+
+
 def check_chapter_target(title, date, track):
     match = re.match(r"^(\d{4})年(\d{1,2})月(\d{1,2})日", title)
     if match:
@@ -302,6 +307,9 @@ def publish(job,key,pid=None,bank=None,target_url=None,*,stage_only=None,chapter
         check_chapter_target(chapter, date, p.get("huawei_track"))
     if stage_only is None:
         stage_only = True
+    od_program = slug == "hwod" and not quiz
+    if od_program and not stage_only and not chapter:
+        chapter = f"{int(date[:4])}年{int(date[5:7])}月{int(date[8:10])}日"
     endpoint = hashlib.sha256(gateway.mcp_url().encode()).hexdigest()
     if state and (state["digest"]!=digest or state["date"]!=date or state["origin"]!=origin or
                   state["endpoint"]!=endpoint or pid and pid!=state["pid"] or bank and state.get("bank")!=bank):
@@ -528,6 +536,9 @@ def publish(job,key,pid=None,bank=None,target_url=None,*,stage_only=None,chapter
     if type(actual) is not int or actual != expected:
         history.record(job, "upload", "difficulty-mismatch", pid=base["pid"], expected=expected, actual=actual)
         raise ValueError(f"{base['pid']} 难度回读不符：预期 {expected}，读到 {actual!r}。请核对后续传。")
+    if od_program:
+        verify_od_title(base["pid"], metadata["title"], rows[0])
+        state["readback"]["title"] = metadata["title"]
     state["readback"]["difficulty"] = actual
     state["url"] = f"{OJ_BASE_URL}/p/{state['pid']}"
     if stage_only:
@@ -538,6 +549,13 @@ def publish(job,key,pid=None,bank=None,target_url=None,*,stage_only=None,chapter
         return state
     if chapter:
         observed = verify_chapter(key, slug, chapter, base["pid"])
+        if od_program and observed["position"] != int(p["index"]):
+            raise ValueError(f"{base['pid']} 的题序已改变或挂章错误：原题序 {p['index']}，章节位置 {observed['position']}。")
+        previous = state.get("chapter_before_release")
+        if od_program and previous and previous.get("position") != observed["position"]:
+            # Older receipts could have accepted an incorrect position in this same chapter.
+            if {**previous, "position": observed["position"]} == observed:
+                state["chapter_before_release"] = observed
         before = state.setdefault("chapter_before_release", observed)
         if observed != before:
             raise ValueError(f"{state['pid']} 的场次或题序已改变，请核对原回执。")
@@ -560,6 +578,8 @@ def publish(job,key,pid=None,bank=None,target_url=None,*,stage_only=None,chapter
     matches = [row for row in public_details.get("data", []) if isinstance(row, dict) and row.get("pid") == base["pid"]]
     if len(matches) != 1 or matches[0].get("hidden") is not False:
         raise ValueError(f"{state['pid']} 的公开清单与 hidden 回读未能共同确认公开。")
+    if od_program:
+        verify_od_title(base["pid"], metadata["title"], matches[0])
     state["public"] = True
     if chapter:
         state["readback"].pop("chapter")
