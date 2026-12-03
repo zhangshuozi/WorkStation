@@ -63,6 +63,19 @@ def browser_renderer():
             browser.close()
 
 
+def material_row(params, files, receipt):
+    meta = dict(tuple(part.strip() for part in line.split("：", 1))
+                for line in files.get("标题.txt", "").splitlines() if "：" in line)
+    pid = receipt["pid"]
+    statement = LEVEL_FILE[params["rewrite_level"]]
+    return {"index": int(params["index"]), "pid": pid, "url": receipt["url"],
+                 "title": od_plain_title(meta.get("标题")) or pid,
+                 "tags": xhs_copy.online_tags(receipt) or meta.get("算法标签") or "未标注",
+                 "date": params["exam_date"], "mode": params["solution_mode"],
+                 "statement": files[statement], "statement_file": statement,
+                 "solution": files["题解.md"], "idea": xhs_copy.idea(files)}
+
+
 def generate(jobs, target):
     rows = []
     for job in jobs:
@@ -72,16 +85,7 @@ def generate(jobs, target):
         receipt = review.receipt(job)
         if receipt["digest"] != digest or review.record_for(job, receipt).get("status") != "confirmed":
             raise ValueError(f"{job.name} 需先确认与原图核对结果。")
-        meta = dict(tuple(part.strip() for part in line.split("：", 1))
-                    for line in files.get("标题.txt", "").splitlines() if "：" in line)
-        pid = receipt["pid"]
-        statement = LEVEL_FILE[params["rewrite_level"]]
-        rows.append({"index": int(params["index"]), "pid": pid, "url": receipt["url"],
-                     "title": od_plain_title(meta.get("标题")) or pid,
-                     "tags": xhs_copy.online_tags(receipt) or meta.get("算法标签") or "未标注",
-                     "date": params["exam_date"], "mode": params["solution_mode"],
-                     "statement": files[statement], "statement_file": statement,
-                     "solution": files["题解.md"], "idea": xhs_copy.idea(files)})
+        rows.append(material_row(params, files, receipt))
     key = os.environ.get("CF_API_KEY", "").strip()
     if not key:
         raise ValueError("截图前需要 CF_API_KEY 以回查公开状态。")
@@ -90,12 +94,16 @@ def generate(jobs, target):
     render_materials(rows, target, public_check={"public": pids, "hidden": [False] * len(pids)})
 
 
+class VisibilityError(ValueError):
+    """公开详情或公开列表尚未匹配目标题目。"""
+
+
 def require_public(key, pids):
     details = publish.call("oj_get_problems_with_solutions", {"domainId": "system", "pids": pids}, key)["data"]
     if (len(details) != len(pids) or {row["pid"] for row in details} != set(pids)
             or any(row.get("hidden") is not False for row in details)
             or not set(pids) <= set(publish.problem_ids(key, False))):
-        raise ValueError("场次中有题尚未通过 OJ 公开回查。")
+        raise VisibilityError("场次中有题尚未通过 OJ 公开回查。")
     return {row["pid"]: row for row in details}
 
 

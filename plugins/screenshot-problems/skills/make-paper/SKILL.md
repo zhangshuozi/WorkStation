@@ -40,3 +40,5 @@ description: 用户给出公司或考试方向和截图，要求直接出整套�
 ## 多语言题解排版
 
 两行独占的 `#code-switcher` 之间只放带语言标记的代码围栏。标签名由围栏生成。将标题、分隔线和说明放在切换器外；预检要使用最终待上传的题解。排版勘误、大包续传与两场的验收记录见[出题验收案例](references/migration-verification.md)。
+
+同场华为 OD 编程题预约公开、改约、公开后制作小红书素材和历史归档验收，按[定时公开工作流](references/od-schedule.md)运行 scripts/od_schedule.py。
