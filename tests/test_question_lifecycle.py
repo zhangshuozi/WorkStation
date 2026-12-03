@@ -347,7 +347,13 @@ class QuestionLifecycleTests(unittest.TestCase):
                               "images": ["01.png"], "issues": [dict(issue, resolution="已解决")],
                               "confirmation": "测试用户确认一致"})
         self.assertIn(review.XHS_PROMPT, paper.read(self.job / review.REPORT))
-        xhs.generate([self.job], target)
+        with patch.dict("os.environ", {"CF_API_KEY": ""}):
+            with self.assertRaisesRegex(ValueError, "回查公开状态"):
+                xhs.generate([self.job], target)
+        self.assertFalse(target.exists())
+        with patch.dict("os.environ", {"CF_API_KEY": "fixture"}), patch.object(xhs, "require_public") as check, patch.object(xhs.xhs_copy, "online_tags", return_value=""):
+            xhs.generate([self.job], target)
+            check.assert_called_once_with("fixture", [result["pid"]])
         from PIL import Image
         with zipfile.ZipFile(target / "素材包.zip") as archive:
             self.assertTrue({"文案.md", "01_主站截图.png", "03_题目内容_1.jpg", "06_题解.jpg",

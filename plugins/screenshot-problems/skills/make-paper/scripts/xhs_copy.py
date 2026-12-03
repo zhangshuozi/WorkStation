@@ -6,7 +6,7 @@ import re
 
 from authoring import mcp_client
 from authoring.workflows import od_score
-from oj_format import exported_tags
+from oj_format import exported_tags, split_tags
 
 
 DIGITS = "零一二三四五六七八九"
@@ -32,8 +32,7 @@ def clean(text):
     text = " ".join(text.split())
     text = re.sub(r"^[#*\-+>\s]+", "", text)
     text = re.sub(r"^\d+\s*[.、)）]\s*", "", text)
-    for tex, symbol in LATEX.items():
-        text = text.replace(tex, symbol)
+    text = re.sub(r"\\[a-zA-Z]+", lambda match: LATEX.get(match[0], match[0]), text)
     text = re.sub(r"\\sqrt\{([^{}]*)\}", r"√(\1)", text)
     text = re.sub(r"\\sum(?:_\{[^{}]*\}|_[A-Za-z0-9])?", "Σ", text)
     text = re.sub(r"\\(max|min|log|gcd|exp)\b", r"\1", text)
@@ -41,7 +40,7 @@ def clean(text):
     text = re.sub(r"\\[a-zA-Z]+", "", text).replace("{", "").replace("}", "")
     for marker in ("$", "**", "__", "`"):
         text = text.replace(marker, "")
-    return text.strip("“”\"'。；; ")[:200]
+    return text.strip("“”\"'。；; ")
 
 
 def solution_sentences(solution):
@@ -104,6 +103,7 @@ def document(rows):
     for row in rows:
         idx = row["index"]
         number = f"{idx}\ufe0f\u20e3" if idx < 10 else str(idx)
-        blocks.append(f"第{number}题-({od_score(idx)}分)-{row['title']}（{row['tags']}）：{row['idea']}")
+        tags = ",".join(split_tags(row["tags"].replace("、", ",")))
+        blocks.append(f"第{number}题-({od_score(idx)}分)-{row['title']}（{tags}）：{row['idea']}")
     blocks.append(HASHTAGS)
     return "\n\n".join(blocks) + "\n"

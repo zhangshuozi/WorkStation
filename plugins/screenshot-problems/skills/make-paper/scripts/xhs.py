@@ -1,7 +1,9 @@
 """Generate local Xiaohongshu copy and screenshots for confirmed OD questions."""
 import argparse
 from contextlib import contextmanager
+import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import tempfile
@@ -80,46 +82,113 @@ def generate(jobs, target):
                      "date": params["exam_date"], "mode": params["solution_mode"],
                      "statement": files[statement], "statement_file": statement,
                      "solution": files["题解.md"], "idea": xhs_copy.idea(files)})
-    if not rows or len({row["date"] for row in rows}) != 1 or len({row["index"] for row in rows}) != len(rows):
-        raise ValueError("请选择同一场日期且题号各不相同的已确认 OD 题。")
-    if target.exists():
-        raise ValueError("素材目录已存在，请指定新目录。")
-    rows.sort(key=lambda row: row["index"])
+    key = os.environ.get("CF_API_KEY", "").strip()
+    if not key:
+        raise ValueError("截图前需要 CF_API_KEY 以回查公开状态。")
+    pids = [row["pid"] for row in sorted(rows, key=lambda row: row["index"])]
+    require_public(key, pids)
+    render_materials(rows, target, public_check={"public": pids, "hidden": [False] * len(pids)})
+
+
+def require_public(key, pids):
+    details = publish.call("oj_get_problems_with_solutions", {"domainId": "system", "pids": pids}, key)["data"]
+    if (len(details) != len(pids) or {row["pid"] for row in details} != set(pids)
+            or any(row.get("hidden") is not False for row in details)
+            or not set(pids) <= set(publish.problem_ids(key, False))):
+        raise ValueError("场次中有题尚未通过 OJ 公开回查。")
+    return {row["pid"]: row for row in details}
+
+
+def picture_sources(rows):
+    for index, row in enumerate(rows, 1):
+        yield f"{index + 2:02d}_题目内容_{index}.jpg", row, row["statement_file"]
+    yield f"{max(6, len(rows) + 3):02d}_题解.jpg", rows[-1], "题解.md"
+
+
+def source_report(rows):
+    sources = {}
+    for name, row, source in picture_sources(rows):
+        content = row["solution"] if source == "题解.md" else row["statement"]
+        sources[name] = {"pid": row["pid"], "title": row["title"], "source": source, "url": row["url"],
+                         "source_sha256": hashlib.sha256(content.encode("utf-8")).hexdigest()}
+    return sources
+
+
+def verify_bundle(target, rows, *, require_receipt=False):
     copy = xhs_copy.document(rows)
+    sources = source_report(rows)
+    names = set(sources) | {"01_主站截图.png", "文案.md", "生成报告.json"}
+    if require_receipt or (target / "公开回查.json").is_file():
+        names.add("公开回查.json")
+    try:
+        report = json.loads((target / "生成报告.json").read_text(encoding="utf-8-sig"))
+        if (report["text"] != copy or (target / "文案.md").read_text(encoding="utf-8-sig") != copy
+                or report["exam_date"] != rows[0]["date"] or report["pids"] != [row["pid"] for row in rows]
+                or report["image_sources"] != sources):
+            raise ValueError("已有小红书素材的文案或题目来源不一致。")
+        with zipfile.ZipFile(target / "素材包.zip") as archive:
+            if sorted(archive.namelist()) != sorted(names) or archive.testzip() is not None:
+                raise ValueError("已有小红书 ZIP 文件缺失、重复或损坏。")
+            if any(archive.read(name) != (target / name).read_bytes() for name in names):
+                raise ValueError("已有小红书 ZIP 与目录文件不一致。")
+        if require_receipt:
+            receipt = json.loads((target / "公开回查.json").read_text(encoding="utf-8-sig"))
+            if receipt["public"] != report["pids"] or receipt["hidden"] != [False] * len(rows):
+                raise ValueError("已有小红书素材的公开回执与题目不一致。")
+    except (OSError, KeyError, zipfile.BadZipFile) as error:
+        raise ValueError("已有小红书素材缺少可核验的文件。") from error
+
+
+def seal_bundle(stage, rows, warnings):
+    copy = xhs_copy.document(rows)
+    (stage / "文案.md").write_text(copy, encoding="utf-8")
+    (stage / "生成报告.json").write_text(json.dumps(
+        {"id": uuid.uuid4().hex, "files": sorted(file.name for file in stage.iterdir()),
+         "exam_date": rows[0]["date"], "warnings": warnings, "text": copy,
+         "pids": [row["pid"] for row in rows], "image_sources": source_report(rows)},
+        ensure_ascii=False, indent=2), encoding="utf-8")
+    with zipfile.ZipFile(stage / "素材包.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+        for file in sorted(stage.iterdir()):
+            if file.name != "素材包.zip":
+                archive.write(file, file.name)
+    verify_bundle(stage, rows, require_receipt=(stage / "公开回查.json").is_file())
+
+
+def render_materials(rows, target, *, public_check, reuse=False):
+    if not rows or any(len({row[key] for row in rows}) != size
+                       for key, size in (("date", 1), ("index", len(rows)), ("pid", len(rows)))):
+        raise ValueError("请选择同一场日期且题号和 PID 各不相同的 OD 题。")
+    rows = sorted(rows, key=lambda row: row["index"])
+    if (not isinstance(public_check, dict) or public_check.get("public") != [row["pid"] for row in rows]
+            or public_check.get("hidden") != [False] * len(rows)
+            or any(value is not False for value in public_check["hidden"])):
+        raise ValueError("截图前需要本场所有题的公开回查记录。")
+    if target.exists():
+        if reuse:
+            verify_bundle(target, rows, require_receipt=True)
+            return
+        raise ValueError("素材目录已存在，请指定新目录。")
     cover = Path(__file__).resolve().parents[1] / "media" / "xhs-cover.png"
     target.parent.mkdir(parents=True, exist_ok=True)
-    sources, warnings = {}, []
+    warnings = []
     with tempfile.TemporaryDirectory(dir=target.parent) as temp:
         stage = Path(temp) / "materials"
         stage.mkdir()
-        (stage / "文案.md").write_text(copy, encoding="utf-8")
         shutil.copyfile(cover, stage / "01_主站截图.png")
         with browser_renderer() as snap:
-            for idx, row in enumerate(rows, 1):
-                name = f"{idx + 2:02d}_题目内容_{idx}.jpg"
-                statement = row["statement"].lstrip()
-                if statement.split("\n", 1)[0].strip() != f"# {row['title']}":
-                    statement = f"# {row['title']}\n\n{statement}"
-                if snap(xhs_render.md_to_html(statement), stage / name):
+            for name, row, source in picture_sources(rows):
+                if source == "题解.md":
+                    doc = xhs_render.solution_preview(row["solution"])
+                else:
+                    statement = row["statement"].lstrip()
+                    if statement.split("\n", 1)[0].strip() != f"# {row['title']}":
+                        statement = f"# {row['title']}\n\n{statement}"
+                    doc = xhs_render.md_to_html(statement)
+                if snap(doc, stage / name):
                     warnings.append(f"{name} 首次截图失败，已自动重试恢复")
-                sources[name] = {"pid": row["pid"], "title": row["title"],
-                                 "source": row["statement_file"], "url": row["url"]}
-            row = rows[-1]
-            name = f"{max(6, len(rows) + 3):02d}_题解.jpg"
-            if snap(xhs_render.solution_preview(row["solution"]), stage / name):
-                warnings.append(f"{name} 首次截图失败，已自动重试恢复")
-            sources[name] = {"pid": row["pid"], "title": row["title"], "source": "题解.md",
-                             "url": row["url"]}
-        (stage / "生成报告.json").write_text(json.dumps(
-            {"id": uuid.uuid4().hex, "files": sorted(file.name for file in stage.iterdir()),
-             "exam_date": rows[0]["date"], "warnings": warnings, "text": copy,
-             "pids": [row["pid"] for row in rows], "image_sources": sources},
-            ensure_ascii=False, indent=2),
-            encoding="utf-8")
-        with zipfile.ZipFile(stage / "素材包.zip", "w", zipfile.ZIP_DEFLATED) as archive:
-            for file in sorted(stage.iterdir()):
-                if file.name != "素材包.zip":
-                    archive.write(file, file.name)
+        (stage / "公开回查.json").write_text(json.dumps(public_check, ensure_ascii=False, indent=2),
+                                         encoding="utf-8")
+        seal_bundle(stage, rows, warnings)
         stage.rename(target)
 
 
