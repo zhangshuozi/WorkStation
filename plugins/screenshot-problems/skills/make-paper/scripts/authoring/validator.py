@@ -12,6 +12,8 @@ from pathlib import Path
 from . import core_io
 from .config import DATA_DIR, REPO_ROOT
 from .winhide import hidden_kwargs
+from .huawei_math import math_issue
+from .huawei_editorial import layout_ok
 from .workflows import LEVEL_FILE, is_huawei_campus
 
 
@@ -396,6 +398,10 @@ def validate_chuti(prob: Path, params) -> dict:
         s = sol.read_text("utf-8", "replace")
         first = next((ln for ln in s.splitlines() if ln.strip()), "").strip()
         dual = huawei and first.startswith("# ") and ("暴力解法" in first or "朴素解法" in first)
+        if huawei:
+            issue = math_issue(s)
+            rep.check("华为题解数学公式", not issue, issue, file="problem/题解.md")
+            rep.check("华为题解展示格式", layout_ok(s), "代码实现须直接使用切换器并移除语言说明和 Hot 100 卡片", file="problem/题解.md")
         if dual:
             _check_dual_editorial(rep, s)
         else:
@@ -405,7 +411,11 @@ def validate_chuti(prob: Path, params) -> dict:
             for h in ("## 复杂度分析", "## 代码实现"):
                 rep.check(f"题解含 {h}", h in s, "缺少该章节", file="problem/题解.md")
             for lang in ("Python", "Java", "C++", "JavaScript", "C"):
-                rep.check(f"题解含 ### {lang}", re.search(rf"^###\s*{re.escape(lang)}\s*$", s, re.M) is not None,
+                pattern = rf"^###\s*{re.escape(lang)}\s*$"
+                if huawei:
+                    fence_lang = "cpp" if lang == "C++" else lang.lower()
+                    pattern = rf"^```{fence_lang}[ \t]*$"
+                rep.check(f"题解含 {lang} 实现", re.search(pattern, s, re.M) is not None,
                           "缺少该语言代码", warn_only=imported, file="problem/题解.md")
             if huawei:
                 hit = _out_of_whitelist(prob)
@@ -583,7 +593,8 @@ def _check_dual_editorial(rep: Report, s: str):
         rep.check(f"华为双解：含 {h}", re.search(rf"^{re.escape(h)}\s*$", s, re.M) is not None, "缺少该章节")
     tail = s.split("# 正确解法", 1)[1] if "# 正确解法" in s else ""
     for lang in ("Python", "Java", "C++", "JavaScript", "C"):
-        rep.check(f"华为双解：正解含 ### {lang}", re.search(rf"^###\s*{re.escape(lang)}\s*$", tail, re.M) is not None, "缺少该语言正解代码")
+        fence_lang = "cpp" if lang == "C++" else lang.lower()
+        rep.check(f"华为双解：正解含 {lang} 代码", re.search(rf"^```{fence_lang}[ \t]*$", tail, re.M) is not None, "缺少该语言正解代码")
     for c in rep.checks[start:]:
         c["file"] = "problem/题解.md"
 

@@ -104,6 +104,10 @@ def prepare(args):
             shutil.copyfile(f, stage / "input" / name)
             sources[name] = f.name
         shutil.copytree(ASSETS, stage / "ref", dirs_exist_ok=True)
+        if workflows.is_huawei_campus(p) and p["solution_mode"] != "choice":
+            from authoring.huawei_editorial import clean_solution
+            template = stage / "ref/题解模板.md"
+            write(template, clean_solution(read(template)))
         if p["solution_mode"] == "leetcode":
             shutil.copyfile(SCRIPT_DIR / "authoring/core_io.py", stage / "ref/core_io.py")
         skill = SCRIPT_DIR.parent / "references"

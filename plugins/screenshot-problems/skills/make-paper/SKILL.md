@@ -44,3 +44,5 @@ description: 用户给出公司或考试方向和截图，要求直接出整套�
 两行独占的 `#code-switcher` 之间只放带语言标记的代码围栏。标签名由围栏生成。将标题、分隔线和说明放在切换器外；预检要使用最终待上传的题解。排版勘误、大包续传与两场的验收记录见[出题验收案例](references/migration-verification.md)。
 
 同场华为 OD 编程题预约公开、改约、公开后制作小红书素材和历史归档验收，按[定时公开工作流](references/od-schedule.md)运行 scripts/od_schedule.py。
+
+华为校招 AI、非 AI 编程题的「## 代码实现」下一项直接使用 #code-switcher，组件内按语言围栏展示代码。省略独立的语言小标题、逐语言实现说明和 LeetCode Hot 100 复习卡片。保留代码及其中的注释。制卷与上传分别核对最终题解。

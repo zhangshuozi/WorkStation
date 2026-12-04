@@ -282,6 +282,14 @@ def publish(job,key,pid=None,bank=None,target_url=None,*,stage_only=None,chapter
             raise ValueError("选择题含未确认分值，请核对卷面后重新校验。")
     data = {name[5:]: content for name, content in files.items()
             if name.startswith("data/") and "/" not in name[5:] and name != "data/README.md"}
+    if not quiz and is_huawei_campus(p):
+        from authoring.huawei_editorial import layout_ok
+        from authoring.huawei_math import math_issue
+        issue = math_issue(solution)
+        if issue:
+            raise ValueError(issue)
+        if not layout_ok(solution):
+            raise ValueError("华为题解须移除复习卡片及逐语言说明，代码实现直接使用切换器。")
     if not quiz and not data:
         raise ValueError("题包缺少测试数据。")
     if not quiz:

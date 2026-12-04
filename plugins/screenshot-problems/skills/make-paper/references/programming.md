@@ -25,3 +25,7 @@ emit_core_io(problem / "data", [{"name": "s", "type": "string"}, {"name": "k", "
 生成 core_io.json 和兼容的 selftest.json。协议 version 为 1，params 按 user.py、user.cc 和 user.java 的函数签名顺序填写 1～16 项，samples 填 1～5 组。args 和 expected 均为字面量字符串。华为 OD 默认 comma-line，字符串参数含英文双引号；每行一个参数的题使用 input_format="lines"。隐藏测例和公开自测沿用同一套序列化规则。
 
 运行 finish，核对五语言和服务端标程的实际输出；上传后逐文件回读 data/core_io.json、data/selftest.json、data/std.py 或对应的 C++ 文件。测试站 IDE 验收时，切换五种模板、参数/文本输入和自定义样例，核对自动预期输出、错误行映射，并检查浏览器响应未下发标程。模拟 MCP 回读只验数据包。已上线老题沿用平台兼容逻辑。
+
+华为校招 AI、非 AI 编程题的「## 代码实现」下一项直接使用 #code-switcher，组件内按语言围栏展示代码。省略独立的语言小标题、逐语言实现说明和 LeetCode Hot 100 复习卡片。保留代码及其中的注释。制卷与上传分别核对最终题解。
+
+华为 AI 与非 AI 编程题的正文推导和复杂度使用成对的行内或独立公式定界符。验收时同时检查制卷源稿和最终上传文本；发布后回读并抽查公式、标题和代码切换器的实际展示。 [12.4 题解修复报告](huawei-editorial-1204.md)
