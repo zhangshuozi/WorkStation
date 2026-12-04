@@ -15,6 +15,7 @@ import zipfile
 
 import paper
 import history
+import huawei_direction
 import review
 import oj_format
 from authoring import choice
@@ -309,6 +310,10 @@ def publish(job,key,pid=None,bank=None,target_url=None,*,stage_only=None,chapter
         raise ValueError("目标章节为空或与原回执不一致，请核对场次。")
     chapter = chapter or state.get("expected_chapter")
     slug = "hwod" if is_huawei_od(p) else "hw" if is_huawei_campus(p) else None
+    track = p.get("huawei_track")
+    mirror = slug == "hw" and track in huawei_direction.BANKS and stage_only is False
+    if mirror:
+        chapter, _ = huawei_direction.chapter_names(date, track, chapter)
     if chapter and not slug:
         raise ValueError("按场次核对需要华为校招或 OD 任务。")
     if chapter:
@@ -335,6 +340,8 @@ def publish(job,key,pid=None,bank=None,target_url=None,*,stage_only=None,chapter
         needed.add("oj_submit_code")
     if chapter and not stage_only:
         needed.add("oj_get_problem_set")
+    if mirror:
+        needed.add("oj_update_problem_set")
     if not needed.issubset(tools):
         raise ValueError("OJ 网关缺少 "+", ".join(sorted(needed-tools)))
     bank=bank or state.get("bank")
@@ -596,6 +603,9 @@ def publish(job,key,pid=None,bank=None,target_url=None,*,stage_only=None,chapter
         if state["readback"]["chapter"] != before:
             atomic_json(journal, state)
             raise ValueError(f"{state['pid']} 公开前后的场次或题序发生变化，请核对后续传。")
+    if mirror:
+        state["readback"]["direction_chapter"] = huawei_direction.sync_direction(
+            call, problem_ids, key, track, date, chapter, state["pid"])
     phase("verified")
     review.write_report(job, state)
     return state

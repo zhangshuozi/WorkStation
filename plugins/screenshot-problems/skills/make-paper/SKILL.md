@@ -46,3 +46,5 @@ description: 用户给出公司或考试方向和截图，要求直接出整套�
 同场华为 OD 编程题预约公开、改约、公开后制作小红书素材和历史归档验收，按[定时公开工作流](references/od-schedule.md)运行 scripts/od_schedule.py。
 
 华为校招 AI、非 AI 编程题的「## 代码实现」下一项直接使用 #code-switcher，组件内按语言围栏展示代码。省略独立的语言小标题、逐语言实现说明和 LeetCode Hot 100 复习卡片。保留代码及其中的注释。制卷与上传分别核对最终题解。
+
+华为校招公开时同时回查总题库和方向题库。AI 编程题及选择题卷同步到 hwai，非 AI 编程题同步到 hwkf；沿用总题库原 PID 和题序。正式场方向库章节使用日期。 [双题库同步规则与 12.4 复盘](references/huawei-direction-sync.md)

@@ -430,8 +430,18 @@ class QuestionLifecycleTests(unittest.TestCase):
                 return {"tools": [{"name": name} for name in (
                     "oj_create_problem", "oj_get_problem", "oj_update_problem", "oj_publish_choice_paper",
                     "oj_get_choice_question", "oj_upload_problem_solution", "oj_list_problem_ids",
-                    "oj_get_choice_banks", "oj_get_problems_with_solutions")]}
+                    "oj_get_choice_banks", "oj_get_problems_with_solutions", "oj_get_problem_set",
+                    "oj_update_problem_set")]}
             name, args = payload["name"], payload["arguments"]
+            if name == "oj_get_problem_set":
+                slug = args["psid"]
+                nodes = ([{"_id": 1, "title": "2026年10月1日-AI方向", "pids": ["P99"]}]
+                         if slug == "hw" else state.get("direction", []))
+                return tool_result({"psid": slug, "abbreviation": slug, "dag": nodes})
+            if name == "oj_update_problem_set":
+                self.assertEqual(args["psid"], "hwai")
+                state["direction"] = args["fields"]["dag"]
+                return tool_result({"ok": True})
             if name == "oj_get_choice_question":
                 self.assertEqual(args, {"bankSlug": "local-bank", "qid": 42})
                 return tool_result({"ok": True, "question": state["question"]})
@@ -500,6 +510,7 @@ class QuestionLifecycleTests(unittest.TestCase):
             self.assertEqual(state["plan"], [(receipt["batch"], True), (receipt["batch"], False)])
             released = publish.publish(self.job, "cfk_local_fixture", "P99", "local-bank", stage_only=False)
             self.assertTrue(released["public"])
+            self.assertEqual(released["readback"]["direction_chapter"]["pids"], ["P99"])
             self.assertIn("待核对", paper.read(self.job / review.REPORT))
             self.assertEqual(receipt["readback"]["difficulty"], 5)
             for actual in (None, 0, 4):
