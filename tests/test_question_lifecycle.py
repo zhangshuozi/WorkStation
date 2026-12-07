@@ -181,6 +181,18 @@ class QuestionLifecycleTests(unittest.TestCase):
                 publish.gateway.call_tool("oj_submit_code", {}, "local")
         self.assertEqual(caught.exception.details["rid"], "R42")
 
+    def test_testdata_overwrite_retries_only_explicit_rate_limit(self):
+        limited = publish.gateway.ToolError("rate limit", status=429)
+        with patch.object(publish.gateway, "call_tool", side_effect=[limited, {"ok": True}]) as call, \
+             patch.object(publish.time, "sleep") as sleep:
+            self.assertEqual(publish.call("oj_upload_problem_testdata", {"overwrite": True}, "local"), {"ok": True})
+            self.assertEqual(call.call_count, 2)
+            sleep.assert_called_once_with(30)
+        with patch.object(publish.gateway, "call_tool", side_effect=limited) as call:
+            with self.assertRaises(publish.gateway.ToolError):
+                publish.call("oj_create_problem", {}, "local")
+            self.assertEqual(call.call_count, 1)
+
     def test_chapter_target_respects_date_and_direction(self):
         title = "2026年10月1日-暑期实习-非AI方向"
         publish.check_chapter_target(title, "2026-10-01", "nonai")
@@ -319,8 +331,10 @@ class QuestionLifecycleTests(unittest.TestCase):
                 publish.publish(self.job, "cfk_local_fixture", stage_only=False)
             self.assertEqual(counts["unhide"], 0)
             state["chapter_pids"] = ["P0001", "P0002"]
+            before = receipt.read_bytes()
             with self.assertRaisesRegex(ValueError, "题序"):
                 publish.publish(self.job, "cfk_local_fixture", stage_only=False)
+            self.assertEqual(receipt.read_bytes(), before)
             state["chapter_pids"].reverse()
             title = state["title"]
             state["title"] = "第1题-旧名称"

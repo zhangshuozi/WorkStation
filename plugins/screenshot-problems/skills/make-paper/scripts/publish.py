@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+import time
 from urllib.parse import urlsplit
 import uuid
 import zipfile
@@ -47,7 +48,14 @@ def atomic_json(path, data):
 
 
 def call(name,body,key):
-    result=gateway.call_tool(name,body,key,timeout=180)
+    for delay in (30, 60, None):
+        try:
+            result = gateway.call_tool(name, body, key, timeout=180)
+            break
+        except gateway.ToolError as error:
+            if name != "oj_upload_problem_testdata" or not body.get("overwrite") or error.status != 429 or delay is None:
+                raise
+            time.sleep(delay)
     if name == "oj_upload_problem_solution" and isinstance(result, str):
         pid = body.get("pid")
         if pid and result.strip().endswith(f"{pid} solution upload success"):
@@ -338,12 +346,18 @@ def publish(job,key,pid=None,bank=None,target_url=None,*,stage_only=None,chapter
         needed.add("oj_upload_problem_testdata")
     if not quiz and p.get("huawei_track") == "nonai" and not stage_only:
         needed.add("oj_submit_code")
-    if chapter and not stage_only:
+    check_od_position = od_program and chapter and (existing_only or not stage_only)
+    if chapter and (not stage_only or check_od_position):
         needed.add("oj_get_problem_set")
     if mirror:
         needed.add("oj_update_problem_set")
     if not needed.issubset(tools):
         raise ValueError("OJ 网关缺少 "+", ".join(sorted(needed-tools)))
+    if check_od_position:
+        target_pid = state["pid"] if state else pid
+        observed = verify_chapter(key, slug, chapter, target_pid)
+        if observed["position"] != int(p["index"]):
+            raise ValueError(f"{target_pid} 的题序已改变或挂章错误：原题序 {p['index']}，章节位置 {observed['position']}。")
     bank=bank or state.get("bank")
     official_bank = quiz and not bank and p.get("huawei_track") == "ai"
     if quiz and not bank:
