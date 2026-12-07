@@ -76,6 +76,8 @@ agy plugin list
 
 隐藏暂存后可查看 `OJ回读题面.md`。公开验证完成后生成 `上传后核对.md`。Codex 会继续对照原截图、转录和成稿。任何题型遇到模糊、缺页、转录差异或未处理内容，报告会记录位置、原因、差异及改进方法。需要人核对的条目会标为待确认。详见[复核流程和 JSON 字段](plugins/screenshot-problems/skills/make-paper/SKILL.md)。
 
+说「把 12 月 4 日华为 AI 场出公众号」即可按场次生成标题、简介、Markdown 和可粘贴到微信后台的富文本。支持对话改稿、切换四种主题及登记发布进度。[公众号制稿与交付](plugins/screenshot-problems/skills/make-paper/references/wechat.md)
+
 用户确认 OD 题目后，可说「我要出小红书」或指定要生成的场次。文案和图片编号与 OJ 运维台的场次「生成文案」一致。素材包包括可编辑文案、固定封面、1080 像素宽的题面图、末题题解预览和来源报告。命令为 `python scripts/xhs.py --job 题目目录 --job 另一题目录 --out 新素材目录`。截图需安装 `pillow playwright` 和本机 Edge、Chrome 或 Playwright Chromium。
 
 ### 测试
