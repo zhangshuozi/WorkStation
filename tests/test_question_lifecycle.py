@@ -387,7 +387,18 @@ class QuestionLifecycleTests(unittest.TestCase):
                 xhs.generate([self.job], target)
         self.assertFalse(target.exists())
         with patch.dict("os.environ", {"CF_API_KEY": "fixture"}), patch.object(xhs, "require_public") as check, patch.object(xhs.xhs_copy, "online_tags", return_value=""):
-            xhs.generate([self.job], target)
+            with self.assertRaisesRegex(ValueError, "实站截图"):
+                xhs.generate([self.job], target)
+            check.reset_mock()
+            from PIL import Image
+            import hashlib
+            image_path = self.root / "capture.png"
+            Image.new("RGB", (1080, 900)).save(image_path)
+            manifest = self.root / "captures.json"
+            paper.save_json(manifest, {"entry": xhs.HWOD, "date": json.loads((self.job / "task.json").read_text("utf-8"))["params"]["exam_date"], "images": [
+                {"pid": result["pid"], "url": result["url"], "file": image_path.name, "tab": tab,
+                 "sha256": hashlib.sha256(image_path.read_bytes()).hexdigest()} for tab in ("题目内容", "题解区")]})
+            xhs.generate([self.job], target, manifest)
             check.assert_called_once_with("fixture", [result["pid"]])
         from PIL import Image
         with zipfile.ZipFile(target / "素材包.zip") as archive:

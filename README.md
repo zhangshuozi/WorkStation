@@ -78,7 +78,7 @@ agy plugin list
 
 说「把 12 月 4 日华为 AI 场出公众号」即可按场次生成标题、简介、Markdown 和可粘贴到微信后台的富文本。支持对话改稿、切换四种主题及登记发布进度。[公众号制稿与交付](plugins/screenshot-problems/skills/make-paper/references/wechat.md)
 
-用户确认 OD 题目后，可说「我要出小红书」或指定要生成的场次。文案和图片编号与 OJ 运维台的场次「生成文案」一致。素材包包括可编辑文案、固定封面、1080 像素宽的题面图、末题题解预览和来源报告。命令为 `python scripts/xhs.py --job 题目目录 --job 另一题目录 --out 新素材目录`。截图需安装 `pillow playwright` 和本机 Edge、Chrome 或 Playwright Chromium。
+用户确认 OD 题目后，可说「我要出小红书」或指定要生成的场次。文案和图片编号与 OJ 运维台的场次「生成文案」一致。素材包包括可编辑文案、固定封面、保留网站顶栏和页签的实拍题面图、末题题解预览和来源报告。命令为 `python scripts/xhs.py --job 题目目录 --job 另一题目录 --captures 实拍目录/captures.json --out 新素材目录`。截图需安装 `pillow playwright` 和本机 Edge、Chrome 或 Playwright Chromium。
 
 ### 测试
 

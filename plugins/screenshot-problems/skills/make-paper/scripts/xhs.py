@@ -1,6 +1,6 @@
 """Generate local Xiaohongshu copy and screenshots for confirmed OD questions."""
 import argparse
-from contextlib import contextmanager
+from urllib.parse import urlsplit
 import hashlib
 import json
 import os
@@ -13,54 +13,60 @@ import zipfile
 import publish
 import review
 import xhs_copy
-import xhs_render
 from authoring.workflows import LEVEL_FILE, is_huawei_od, od_plain_title
 
 
-@contextmanager
-def browser_renderer():
-    try:
-        from PIL import Image
-        from playwright.sync_api import Error, sync_playwright
-    except ImportError as error:
-        raise ValueError("请安装 Pillow 和 Playwright（python -m pip install pillow playwright）。") from error
-    with sync_playwright() as playwright:
-        for channel in ("msedge", "chrome", None):
-            try:
-                browser = playwright.chromium.launch(channel=channel, headless=True)
-                break
-            except Error:
-                continue
-        else:
-            raise ValueError("没有可用的 Edge、Chrome 或 Chromium。可运行 python -m playwright install chromium。")
-        try:
-            context = browser.new_context(viewport={"width": 1080, "height": 1200},
-                                          device_scale_factor=2, java_script_enabled=False)
-            context.route("**/*", lambda route: route.abort())
+HWOD = "https://codefun2000.com/problemset/hwod"
 
-            def screenshot(doc, path):
-                for attempt in range(2):
-                    try:
-                        page = context.new_page()
-                        try:
-                            page.set_content(doc, wait_until="load", timeout=20000)
-                            png = path.with_suffix(".png")
-                            page.locator("body").screenshot(path=png, timeout=20000)
-                            with Image.open(png) as image:
-                                resized = image.convert("RGB").resize(
-                                    (1080, round(image.height * 1080 / image.width)), Image.Resampling.LANCZOS)
-                                resized.save(path, quality=92, subsampling=0, optimize=True)
-                            png.unlink()
-                            return attempt
-                        finally:
-                            page.close()
-                    except (OSError, Error) as error:
-                        if attempt:
-                            raise ValueError(f"{path.name} 连续截图失败：{type(error).__name__}") from error
 
-            yield screenshot
-        finally:
-            browser.close()
+def site_url(value):
+    url = urlsplit(value)
+    return url.scheme == "https" and url.netloc == "codefun2000.com"
+
+
+def copy_captures(manifest, stage, rows):
+    from PIL import Image
+    if not manifest:
+        raise ValueError(f"先从 {HWOD} 打开对应场次拍摄实站截图，并通过 --captures 传入 captures.json。")
+    manifest = Path(manifest).resolve()
+    data = json.loads(manifest.read_text(encoding="utf-8-sig"))
+    if data.get("entry") != HWOD or data.get("date") != rows[0]["date"]:
+        raise ValueError("截图清单的题库入口或场次日期不一致。")
+    images = {}
+    for item in data["images"]:
+        key = (item["pid"], item["tab"])
+        if key in images:
+            raise ValueError(f"截图清单中的题号和页签重复：{key}")
+        images[key] = item
+    captures = {}
+    for name, row, source in picture_sources(rows):
+        tab = "题解区" if source == "题解.md" else "题目内容"
+        item = images.get((row["pid"], tab))
+        if not item or not site_url(item["url"]):
+            raise ValueError(f"{row['pid']} 缺少{tab}的实站截图或页面地址。")
+        path = (manifest.parent / item["file"]).resolve()
+        if not path.is_relative_to(manifest.parent):
+            raise ValueError("截图文件应位于清单目录中。")
+        raw_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+        if raw_hash != item["sha256"]:
+            raise ValueError(f"截图散列不符：{path.name}")
+        with Image.open(path) as image:
+            image.load()
+            if image.format == "JPEG":
+                shutil.copyfile(path, stage / name)
+            else:
+                image.convert("RGB").save(stage / name, quality=95, subsampling=0)
+        captures[name] = {"entry": HWOD, "pid": row["pid"], "tab": tab, "url": item["url"],
+                          "original_sha256": raw_hash,
+                          "image_sha256": hashlib.sha256((stage / name).read_bytes()).hexdigest()}
+    return captures
+
+
+def verify_capture(target, name, pid, tab, item):
+    if (item.get("entry") != HWOD or item.get("pid") != pid or item.get("tab") != tab
+            or not site_url(item.get("url", "")) or not item.get("original_sha256")
+            or item.get("image_sha256") != hashlib.sha256((target / name).read_bytes()).hexdigest()):
+        raise ValueError(f"{name} 的实站截图来源或图片散列不一致。")
 
 
 def material_row(params, files, receipt):
@@ -76,7 +82,7 @@ def material_row(params, files, receipt):
                  "solution": files["题解.md"], "idea": xhs_copy.idea(files)}
 
 
-def generate(jobs, target):
+def generate(jobs, target, captures=None):
     rows = []
     for job in jobs:
         params, files, digest = publish.checked(job)
@@ -91,7 +97,7 @@ def generate(jobs, target):
         raise ValueError("截图前需要 CF_API_KEY 以回查公开状态。")
     pids = [row["pid"] for row in sorted(rows, key=lambda row: row["index"])]
     require_public(key, pids)
-    render_materials(rows, target, public_check={"public": pids, "hidden": [False] * len(pids)})
+    render_materials(rows, target, captures=captures, public_check={"public": pids, "hidden": [False] * len(pids)})
 
 
 class VisibilityError(ValueError):
@@ -134,6 +140,9 @@ def verify_bundle(target, rows, *, require_receipt=False):
                 or report["exam_date"] != rows[0]["date"] or report["pids"] != [row["pid"] for row in rows]
                 or report["image_sources"] != sources):
             raise ValueError("已有小红书素材的文案或题目来源不一致。")
+        live = report.get("site_captures", {})
+        for name, row, source in picture_sources(rows):
+            verify_capture(target, name, row["pid"], "题解区" if source == "题解.md" else "题目内容", live.get(name, {}))
         with zipfile.ZipFile(target / "素材包.zip") as archive:
             if sorted(archive.namelist()) != sorted(names) or archive.testzip() is not None:
                 raise ValueError("已有小红书 ZIP 文件缺失、重复或损坏。")
@@ -147,13 +156,13 @@ def verify_bundle(target, rows, *, require_receipt=False):
         raise ValueError("已有小红书素材缺少可核验的文件。") from error
 
 
-def seal_bundle(stage, rows, warnings):
+def seal_bundle(stage, rows, warnings, captures):
     copy = xhs_copy.document(rows)
     (stage / "文案.md").write_text(copy, encoding="utf-8")
     (stage / "生成报告.json").write_text(json.dumps(
         {"id": uuid.uuid4().hex, "files": sorted(file.name for file in stage.iterdir()),
          "exam_date": rows[0]["date"], "warnings": warnings, "text": copy,
-         "pids": [row["pid"] for row in rows], "image_sources": source_report(rows)},
+         "pids": [row["pid"] for row in rows], "site_captures": captures, "image_sources": source_report(rows)},
         ensure_ascii=False, indent=2), encoding="utf-8")
     with zipfile.ZipFile(stage / "素材包.zip", "w", zipfile.ZIP_DEFLATED) as archive:
         for file in sorted(stage.iterdir()):
@@ -162,7 +171,7 @@ def seal_bundle(stage, rows, warnings):
     verify_bundle(stage, rows, require_receipt=(stage / "公开回查.json").is_file())
 
 
-def render_materials(rows, target, *, public_check, reuse=False):
+def render_materials(rows, target, *, public_check, reuse=False, captures=None):
     if not rows or any(len({row[key] for row in rows}) != size
                        for key, size in (("date", 1), ("index", len(rows)), ("pid", len(rows)))):
         raise ValueError("请选择同一场日期且题号和 PID 各不相同的 OD 题。")
@@ -183,20 +192,10 @@ def render_materials(rows, target, *, public_check, reuse=False):
         stage = Path(temp) / "materials"
         stage.mkdir()
         shutil.copyfile(cover, stage / "01_主站截图.png")
-        with browser_renderer() as snap:
-            for name, row, source in picture_sources(rows):
-                if source == "题解.md":
-                    doc = xhs_render.solution_preview(row["solution"])
-                else:
-                    statement = row["statement"].lstrip()
-                    if statement.split("\n", 1)[0].strip() != f"# {row['title']}":
-                        statement = f"# {row['title']}\n\n{statement}"
-                    doc = xhs_render.md_to_html(statement)
-                if snap(doc, stage / name):
-                    warnings.append(f"{name} 首次截图失败，已自动重试恢复")
+        sources = copy_captures(captures, stage, rows)
         (stage / "公开回查.json").write_text(json.dumps(public_check, ensure_ascii=False, indent=2),
                                          encoding="utf-8")
-        seal_bundle(stage, rows, warnings)
+        seal_bundle(stage, rows, warnings, sources)
         stage.rename(target)
 
 
@@ -204,8 +203,9 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--job", action="append", type=Path, required=True)
     cli.add_argument("--out", type=Path, required=True)
+    cli.add_argument("--captures", type=Path, required=True, help="实站截图 captures.json")
     args = cli.parse_args()
-    generate(args.job, args.out)
+    generate(args.job, args.out, args.captures)
     print(args.out / "素材包.zip")
 
 

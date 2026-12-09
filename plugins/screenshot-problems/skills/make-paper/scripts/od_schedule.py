@@ -63,6 +63,8 @@ def check(plan_path, bundle, jobs, session, expected_pids, at):
             source = "题解.md" if name.endswith("_题解.jpg") else LEVEL_FILE[params["rewrite_level"]]
             require(row["pid"] == pid and row["source"] == source, f"{name} 来源错误")
             require(hashlib.sha256(files[source].encode()).hexdigest() == row["source_sha256"], f"{name} 来源版本不符")
+            xhs.verify_capture(bundle, name, pid, "题解区" if name.endswith("_题解.jpg") else "题目内容",
+                               report.get("site_captures", {}).get(name, {}))
             expected.add(name)
     require(set(sources) == expected, "图片来源清单多项或缺项")
     members = expected | {"公开回查.json", "01_主站截图.png", "文案.md", "生成报告.json"}
@@ -183,7 +185,7 @@ def live(args, at, key):
                     verified_at_utc=datetime.now(timezone.utc).isoformat())
     if args.bundle.exists():
         check(args.plan, args.bundle, args.job, session, pids, at)
-    xhs.render_materials(rows, args.bundle, public_check=evidence, reuse=True)
+    xhs.render_materials(rows, args.bundle, public_check=evidence, reuse=True, captures=getattr(args, "captures", None))
     return check(args.plan, args.bundle, args.job, session, pids, at)
 
 
@@ -196,6 +198,7 @@ def main():
     cli.add_argument("--job", type=Path, action="append", required=True)
     cli.add_argument("--plan", type=Path, required=True)
     cli.add_argument("--bundle", type=Path)
+    cli.add_argument("--captures", type=Path, help="本场真实网站截图 captures.json")
     cli.add_argument("--wait", action="store_true", help="交付进程保持运行至约定时刻，并等待公开回查")
     args = cli.parse_args()
     require(len(args.job) == len(args.pid) == len(set(args.pid)), "PID 重复或题包数量不符")

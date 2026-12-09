@@ -1,4 +1,5 @@
 """Fixtures from the OJ workbench output contracts, runnable offline."""
+import hashlib
 from unittest import TestCase
 from unittest.mock import patch
 from pathlib import Path
@@ -59,7 +60,12 @@ class WorkbenchParityTests(TestCase):
             for image in ("01_主站截图.png", "03_题目内容_1.jpg", "06_题解.jpg"):
                 (target / image).write_bytes(b"fixture")
             paper.save_json(target / "公开回查.json", evidence)
-            xhs.seal_bundle(target, rows, [])
+            digest = hashlib.sha256(b"fixture").hexdigest()
+            captures = {name: {"entry": xhs.HWOD, "pid": row["pid"], "url": row["url"],
+                               "tab": "题解区" if source == "题解.md" else "题目内容",
+                               "original_sha256": digest, "image_sha256": digest}
+                        for name, row, source in xhs.picture_sources(rows)}
+            xhs.seal_bundle(target, rows, [], captures)
             xhs.render_materials(rows, target, public_check=evidence, reuse=True)
             updated = [dict(rows[0], statement="更新后的题面")]
             with self.assertRaisesRegex(ValueError, "来源不一致"):
