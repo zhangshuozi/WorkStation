@@ -132,7 +132,10 @@ def python_solution(text, name):
     mask = _fence_mask(lines)
     kept, i = [], 0
     while i < len(lines):
-        if not mask[i] and (_NON_PY_LANG_HEADING.match(lines[i]) or _PYTHON_HEADING.fullmatch(lines[i])):
+        if not mask[i] and _PYTHON_HEADING.fullmatch(lines[i]):
+            i += 1
+            continue
+        if not mask[i] and _NON_PY_LANG_HEADING.match(lines[i]):
             i = _skip_section(lines, mask, i, len(lines[i]) - len(lines[i].lstrip("#")))
             continue
         kept.append(lines[i])
@@ -185,14 +188,21 @@ def _drop_sample_note(content: str) -> str:
     lines = content.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     mask = _fence_mask(lines)
     out, i = [], 0
+    sample_level = None
     while i < len(lines):
-        if not mask[i] and _NOTE_LINE.match(lines[i].strip()):
-            i += 1
-            while i < len(lines):
-                if not mask[i] and re.match(r"^#{1,6}[ \t]+", lines[i]):
-                    break
+        if not mask[i]:
+            heading = re.match(r"^(#{1,6})[ \t]+", lines[i])
+            if _SAMPLE_HEADING.match(lines[i]):
+                sample_level = len(heading[1])
+            elif heading and sample_level and len(heading[1]) <= sample_level:
+                sample_level = None
+            if sample_level and _NOTE_LINE.match(lines[i].strip()):
                 i += 1
-            continue
+                while i < len(lines):
+                    if not mask[i] and re.match(r"^#{1,6}[ \t]+", lines[i]):
+                        break
+                    i += 1
+                continue
         out.append(lines[i])
         i += 1
     return "\n".join(out).rstrip() + "\n"
@@ -265,6 +275,10 @@ def _is_choice(task, prob: Path) -> bool:
     if p.get("kind") == "choice" or p.get("solution_mode") == "choice":
         return True
     return (prob / "选择题.json").is_file()
+
+
+def is_mock(params):
+    return str(params.get("source") or "").strip().lower() == "mock"
 
 
 def _full_oj(task) -> bool:
@@ -361,13 +375,13 @@ _NODE_KINDS = {"intro", "table", "choices", "problems", "ending", "note"}
 _CODE_LABEL = "python代码(C++和JAVA代码见平台)"
 _INTRO_AI = """# 写在前面
 
-> 本次给大家带来{date}华为AI方向笔试题，**本套题涉及到的岗位是：AI算法工程师,AI应用开发工程师,AI数据科学工程师等以AI为开头的岗位，统一笔试，不区分部门。**
+> 本次给大家带来{date}华为AI方向{exam_type}题，**本套题涉及到的岗位是：AI算法工程师,AI应用开发工程师,AI数据科学工程师等以AI为开头的岗位，统一笔试，不区分部门。**
 >
 > 需要我整理的AI机考速成攻略&题单可访问文章底部左侧：阅读原文
 """
 _INTRO_NONAI = """# 写在前面
 
-> 本次给大家带来{date}华为非AI方向笔试题的{n}道题，
+> 本次给大家带来{date}华为非AI方向{exam_type}题的{n}道题，
 >
 > **涉及到的岗位是：通软，嵌软，测试，普通算法(岗位名中不包含AI)以及数据科学，考试内容和报考部门无关，只和岗位有关。**
 >
@@ -377,7 +391,7 @@ _INTRO_NONAI = """# 写在前面
 """
 _INTRO_OTHER = """# 写在前面
 
-> 本次给大家带来{date}{company}笔试题的{n}道题，本场机考题目可在咱们平台上在线刷题。
+> 本次给大家带来{date}{company}{exam_type}题的{n}道题，本场机考题目可在咱们平台上在线刷题。
 """
 
 
@@ -617,7 +631,13 @@ def _gather(tasks, online, kind):
         if not diff:
             raise ValueError(f"「{name}」没有难度（problem/标题.txt 的「难度」行），公众号需要它")
         show = _short_name(name) if kind == "hw_ai" else name
-        rows.append((i, show, tag))
+        no = int(t["params"]["index"])
+        edit = t.get("editorial", {})
+        no = edit.get("no", no)
+        rows.append((no, edit.get("table_name", show), tag))
+        field = t["params"].get("wechat_tag_field")
+        if field in ("alg_tag", "tag"):
+            warnings.append(f"{pid} 采用站内普通算法标签（{field}）：{tag}")
         if choice:
             items = _load_choice_items(prob)
             if not items or any(not item["stem"] or not item["options"] for item in items):
@@ -640,7 +660,7 @@ def _gather(tasks, online, kind):
         if not body.strip():
             raise ValueError(f"{name} 缺题面")
         progs.append({
-            "no": i, "name": show, "body": body,
+            "no": no, "name": show, "body": body,
             "solution": sol,
         })
     with_pid = [pid for pid in pids if pid]
@@ -671,7 +691,7 @@ def _emit(kind, tasks, rows, choice_items, progs, ctx, nodes):
                 heading = node.get("heading") or ("选择题" if kind != "hw_ai" else "")
                 piece = _render_choices(choice_items, heading, 10 if kind == "hw_ai" else None).strip()
             else:
-                piece = "# 选择题\n\n> 限于篇幅，选择题及其解析请到网站上查看"
+                piece = "# 选择题\n\n> 本次制稿素材未收录选择卷。"
         elif node["kind"] == "problems":
             blocks = []
             for n, prog in enumerate(progs):
@@ -717,7 +737,7 @@ def build(tasks, online, pc, nodes=None):
     kind = layout_kind(p0)
     rows, choice_items, progs, warnings = _gather(tasks, online, kind)
     ctx = {
-        "date": date_txt, "n": len(tasks), "company": company,
+        "date": date_txt, "exam_type": "模拟赛" if is_mock(p0) else "笔试", "n": len(tasks), "company": company,
         "pc_text": pc["pc_text"], "pc_url": pc["pc_url"],
     }
     if nodes is None:
@@ -733,6 +753,8 @@ def build(tasks, online, pc, nodes=None):
         title = f"{date_txt}华为非AI方向笔试"
     else:
         title = f"{date_txt}{company}笔试"
+    if is_mock(p0):
+        title = title.removesuffix("笔试") + "模拟赛"
     return {
         "title": title, "markdown": md, "count": len(tasks), "warnings": warnings,
         "kind": kind, "link_label": link_label, "date_txt": date_txt, "names": names,

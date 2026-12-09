@@ -164,11 +164,21 @@ def exported_tags(key, pid):
     try:
         result = mcp_client.call_tool("oj_download_problem_zip",
                                       {"pid": pid, "domainId": "system"}, key, timeout=20)
-        with zipfile.ZipFile(io.BytesIO(base64.b64decode(result["base64"], validate=True))) as archive:
-            info = archive.read("problem_info.yaml").decode("utf-8-sig")
-            meta = archive.read("problem.yaml").decode("utf-8-sig") if "problem.yaml" in archive.namelist() else ""
+        return archive_tags(io.BytesIO(base64.b64decode(result["base64"], validate=True)))
     except (ValueError, TypeError, KeyError, zipfile.BadZipFile, OSError):
         return {}
+
+
+def archive_tags(source, expected_pid=None):
+    with zipfile.ZipFile(source) as archive:
+        info = archive.read("problem_info.yaml").decode("utf-8-sig")
+        meta = archive.read("problem.yaml").decode("utf-8-sig") if "problem.yaml" in archive.namelist() else ""
+
+    if expected_pid:
+        for field in (info, meta):
+            match = re.search(r"^pid:[ \t]*['\"]?([^'\"#\s]+)", field, re.M)
+            if match and match[1].casefold() != expected_pid.casefold():
+                raise ValueError(f"题包 PID {match[1]} 与指定的 {expected_pid} 不符")
 
     def yaml_list(text, field):
         block = re.search(rf"^{field}:[ \t]*\r?\n((?:[ \t]+- [^\r\n]+(?:\r?\n|$))+)", text, re.M)

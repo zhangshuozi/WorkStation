@@ -9,6 +9,7 @@ import subprocess
 from tempfile import TemporaryDirectory, NamedTemporaryFile
 
 import wechat_content as content
+from oj_format import archive_tags
 from wechat_render import render, THEMES
 from xhs_copy import online_tags
 
@@ -51,16 +52,75 @@ def paint(out, info):
     record(out, info)
 
 
+def material_tags(path):
+    by_pid = {}
+    for row in read(path):
+        pid = str(row["pid"]).strip().upper()
+        if pid in by_pid:
+            raise ValueError(f"{path} 中 PID 重复：{pid}")
+        by_pid[pid] = None
+        for field in ("ai_alg_tags", "alg_tag"):
+            value = row.get(field)
+            if isinstance(value, list):
+                value = ",".join(str(v).strip() for v in value if str(v).strip())
+            if isinstance(value, str) and value.strip():
+                by_pid[pid] = (value.strip(), field)
+                break
+    return by_pid
+
+
+def load_editorial(args, tasks):
+    parents = {Path(t["id"]).parent for t in tasks}
+    path = getattr(args, "editorial", None)
+    if not path and len(parents) == 1:
+        candidate = parents.pop() / "公众号编辑.json"
+        if candidate.is_file():
+            path = candidate
+    if not path:
+        return {}, None
+    data = read(path)
+    expected = data["problems"]
+    pids = [str(t["params"].get("pid", "")).upper() for t in tasks]
+    if len(set(pids)) != len(pids) or set(pids) != set(expected):
+        raise ValueError(f"{path} 的 PID 清单与本次题目不符")
+    for task, pid in zip(tasks, pids):
+        task["editorial"] = expected[pid]
+    return data, path
+
+
+def apply_edits(markdown, edits):
+    for edit in edits:
+        anchor = edit["before"]
+        if not anchor or markdown.count(anchor) != 1:
+            raise ValueError(f"公众号编辑锚点缺失或重复：{anchor[:80]}")
+        markdown = markdown.replace(anchor, edit["after"], 1)
+    return markdown
+
+
 def generate(args):
     tasks, online, seen = [], {}, set()
     group = None
+    cache = {}
+    packages = {}
+    for binding in getattr(args, "package", None) or []:
+        pid, sep, path = binding.partition("=")
+        pid = pid.strip().upper()
+        if not sep or not pid or not path or pid in packages:
+            raise ValueError("--package 需要唯一的 PID=题包.zip")
+        fields = archive_tags(Path(path), pid)
+        for field in ("ai", "alg_tag", "tag"):
+            if fields[field]:
+                packages[pid] = (",".join(fields[field]), "ai_alg_tags" if field == "ai" else field)
+                break
+        else:
+            packages[pid] = None
     jobs = list(args.job or [])
     if args.group:
         jobs.extend(p.parent for p in args.group.glob("*/task.json"))
     for job in jobs:
         job = job.resolve()
         params = read(job / "task.json")["params"].copy()
-        key = (params["company"], params["exam_date"], params.get("huawei_track", ""))
+        key = (params["company"], params["exam_date"], params.get("huawei_track", ""), content.is_mock(params))
         if group and key != group:
             raise ValueError("不能合并不同公司、方向或日期的任务")
         group = key
@@ -73,16 +133,30 @@ def generate(args):
             receipt = read(receipt_path)
             if receipt.get("pid"):
                 params["pid"] = receipt["pid"]
-                try:
-                    tags = online_tags(receipt)
-                except (RuntimeError, OSError, ValueError):
-                    tags = ""
-                if tags:
-                    online[receipt["pid"].upper()] = tags
+        pid = str(params.get("pid") or "").strip().upper()
+        material = job.parent / "线上素材.json"
+        if material.is_file() and material not in cache:
+            cache[material] = material_tags(material)
+        saved = cache.get(material, {}).get(pid)
+        packaged = packages.get(pid)
+        if packaged and (packaged[1] == "ai_alg_tags" or not saved or saved[1] != "ai_alg_tags"):
+            saved = packaged
+        params["wechat_tag_origin"] = "题包" if packaged and saved is packaged else "线上素材.json"
+        if saved:
+            online[pid], params["wechat_tag_field"] = saved
+        if receipt_path.exists() and receipt.get("pid") and (not saved or saved[1] != "ai_alg_tags"):
+            try:
+                tags = online_tags(receipt)
+            except (RuntimeError, OSError, ValueError):
+                tags = ""
+            if tags:
+                online[pid] = tags
+                params["wechat_tag_field"] = "ai_alg_tags"
+                params["wechat_tag_origin"] = "上传回执回查"
         tasks.append({"id": str(job), "params": params})
     if not tasks:
         raise ValueError("指定的场次没有 task.json")
-    company, day, track = group
+    company, day, track, mock = group
     exam = date.fromisoformat(day)
     if company == "华为" and track not in ("ai", "nonai", "hand"):
         raise ValueError("华为场次缺少明确方向")
@@ -91,11 +165,17 @@ def generate(args):
     config = read(Path(config_path)) if config_path else {}
     nodes = config.get("layouts", {}).get(kind)
     footer = {"pc_text": "CodeFun2000.com", "pc_url": "https://codefun2000.com", **config.get("footer", {})}
+    editorial, editorial_path = load_editorial(args, tasks)
     article = content.build(tasks, online, footer, nodes)
     direction = {"ai": "AI方向", "nonai": "非AI方向", "hand": "手撕"}.get(track, "")
     stamp = f"{exam.month}月{exam.day}日"
     title = f"华为机考{direction}{stamp}笔试题与解析" if company == "华为" else f"{company}{stamp}机考笔试题与解析"
+    if mock:
+        title = title.replace("笔试题与解析", "模拟赛题与解析")
     brief = "机考解析分享" if company == "华为" else "求职必备刷题网站：CodeFun2000.com"
+    title = editorial.get("title", title)
+    brief = editorial.get("brief", brief)
+    article["markdown"] = apply_edits(article["markdown"], editorial.get("edits", []))
     out = args.out.resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
     if out.exists():
@@ -104,6 +184,16 @@ def generate(args):
     info = dict(title=title, brief=brief, kind=kind, theme=args.theme, footer=footer,
                 warnings=article["warnings"], rows=article["rows"], steps=STEPS,
                 jobs=[t["id"] for t in content._order(tasks)])
+    info["tag_sources"] = [
+        {"no": task.get("editorial", {}).get("no", int(p["index"])), "pid": p.get("pid", ""),
+         "field": p.get("wechat_tag_field") or ("算法标签" if content._title_kv(Path(task["id"]) / "problem").get("算法标签") else "选择题"),
+         "origin": p["wechat_tag_origin"] if p.get("wechat_tag_field") else "本地任务"}
+        for task in content._order(tasks) for p in [task["params"]]
+    ]
+    if editorial_path:
+        info["editorial"] = {"path": str(editorial_path.resolve()),
+                             "sha256": hashlib.sha256(editorial_path.read_bytes()).hexdigest(),
+                             "notes": editorial.get("notes", [])}
     with TemporaryDirectory(dir=out.parent) as temp:
         stage = Path(temp) / "article"
         stage.mkdir()
@@ -135,6 +225,8 @@ def main():
     gen = subs.add_parser("generate")
     gen.add_argument("--job", type=Path, action="append")
     gen.add_argument("--group", type=Path)
+    gen.add_argument("--package", action="append", metavar="PID=ZIP")
+    gen.add_argument("--editorial", type=Path)
     gen.add_argument("--config", type=Path)
     gen.add_argument("--theme", choices=THEMES, default="ink")
     for action in ("generate", "render", "step", "status", "copy", "template"):
