@@ -58,6 +58,29 @@ def session_login(page, qr_path, timeout, password_stdin=False):
     page.goto(ENTRY, wait_until="domcontentloaded")
 
 
+def trim_bottom(path, padding=24):
+    """Drop the empty pane below the last line. A partial page is kept as shot."""
+    from PIL import Image
+    image = Image.open(path).convert("RGB")
+    width, height = image.size
+    pixels = image.load()
+    last = 0
+    for y in range(height - 1, 80, -1):
+        ink = 0
+        for x in range(24, width - 24, 4):
+            r, g, b = pixels[x, y]
+            if min(r, g, b) < 186:
+                ink += 1
+                if ink >= 3:
+                    last = y
+                    break
+        if last:
+            break
+    bottom = min(height, last + padding) if last else height
+    if bottom < height:
+        image.crop((0, 0, width, bottom)).save(path)
+
+
 def grab(page, target, pid, tab):
     pane = page.locator("#problemIdeLeft")
     pane.get_by_role("tab", name=tab, exact=True).click()
@@ -72,9 +95,11 @@ def grab(page, target, pid, tab):
         raise RuntimeError(f"{pid} {tab} 的阅读区不可见")
     page.mouse.move(page.viewport_size["width"] - 1, page.viewport_size["height"] - 1)
     name = f"{pid}-{tab}.png"
-    raw = page.screenshot(path=str(target / name), caret="hide", animations="disabled",
-                          clip={"x": bounds["x"], "y": 0, "width": bounds["width"],
-                                "height": bounds["y"] + bounds["height"]})
+    page.screenshot(path=str(target / name), caret="hide", animations="disabled",
+                    clip={"x": bounds["x"], "y": 0, "width": bounds["width"],
+                          "height": bounds["y"] + bounds["height"]})
+    trim_bottom(target / name)
+    raw = (target / name).read_bytes()
     return dict(pid=pid, tab=tab, url=page.url, file=name, sha256=hashlib.sha256(raw).hexdigest())
 
 
@@ -116,10 +141,12 @@ def main():
             if chapter.count() != 1:
                 raise RuntimeError("无法将题号与唯一日期章节对应")
             images = []
+            last = args.pids[-1]
             for pid in args.pids:
                 chapter.locator(f'a[href="/ide/{pid}?pset=hwod"]').click()
                 page.wait_for_url(f"**/ide/{pid}?pset=hwod")
-                for tab in ("题目内容", "题解区"):
+                tabs = ("题目内容", "题解区") if pid == last else ("题目内容",)
+                for tab in tabs:
                     images.append(grab(page, target, pid, tab))
                 page.goto(ENTRY, wait_until="domcontentloaded")
             manifest = dict(entry=ENTRY, date=day.isoformat(), images=images)

@@ -42,9 +42,9 @@ description: 用户给出公司或考试方向和截图，要求直接出整套�
    收到明确的定时发布指令后，核对目标 PID 或卷面与带时区的发布时间，登记对应题型的发布计划，保留计划回执并在到点后查验公开状态。OD 参照[定时公开工作流](references/od-schedule.md)。收到立即公开指令后，在原任务目录用 `--release`。暂无发布指令的任务保持隐藏并等待。公开前后核对章节题序、题目详情和公开清单。非 AI 三语言评测已有 RID 但缺终态时，用原 RID 复查并保留日志。
 8. **上传后复核。** 所有题型都检查原图、锁定原稿、成稿和 `OJ回读题面.md`。OD 自行逐页比较标题、题干、约束、函数接口和样例。其他题型另外核对改写是否保留规则、预期差异，以及选择题的题干、选项、分值和答案映射。记录看不清、延后核对、缺页、转录差异、主动改写和未处理处，说明截图页或题面位置、原因、差异、处理状态及改进方法。遇到影响规则或答案且无法确认的缺口，保留题包草稿并先处理可完成的题。上传后仍有缺口，给出报告并请用户确认具体事项，不能把网关回读通过当作原图一致。
 9. 用 `python scripts/review.py --job 子目录 --result 复核结果.json` 写进 `上传后核对.md` 和过程日志。JSON 字段为 `status`（`pending`、`matched` 或 `confirmed`）、`comparison`（实际核对内容）、`images`（核对过的 input 文件名）、`issues`（数组，每条含 `location`、`reason`、`difference`、`improvement`、`resolution`）。核对尚未完成用 `pending`。用户明确同意后，把确认原话写在 `confirmation` 并记为 `confirmed`。保留复核历史。
-**华为 OD 截图。** 按[实站截图规则](references/od-site-captures.md)进入 hwod 日期章节，每题分别拍摄「题目内容」和「题解区」。交付前逐图目检并核对最终 ZIP。
+**华为 OD 截图。** 按[实站截图规则](references/od-site-captures.md)进入 hwod 日期章节。每题拍一张「题目内容」，只给最后一题再拍「题解区」。取当前视口并裁掉底部空白，题目不必拍全。交付前逐图目检并核对最终 ZIP。
 
-10. **OD 小红书素材。** 用户提出「我要出小红书」时，按考试场次选取已确认的同场 OD 题目，运行 `python scripts/xhs.py --job 第一题目录 --job 第二题目录 --captures 实拍目录/captures.json --out 新素材目录`。文案格式与校对方法见 [OD 小红书文案规范](references/xhs-copy.md)。交付固定封面、每题完整题面、末题题解预览、文案和 ZIP。
+10. **OD 小红书素材。** 用户提出「我要出小红书」时，按考试场次选取已确认的同场 OD 题目，运行 `python scripts/xhs.py --job 第一题目录 --job 第二题目录 --captures 实拍目录/captures.json --out 新素材目录`。文案格式与校对方法见 [OD 小红书文案规范](references/xhs-copy.md)。交付固定封面、每题题面、末题题解、文案和 ZIP。题面和题解都用实拍视口，底部不留空白。
 
 ## 多语言题解排版
 
