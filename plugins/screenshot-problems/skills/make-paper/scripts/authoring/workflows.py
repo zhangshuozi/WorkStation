@@ -17,6 +17,12 @@ def is_huawei_campus(p):
     return is_huawei(p) and p.get("huawei_track") != "hand"
 
 
+def is_kexin(p):
+    """华为可信编程题库。"""
+    p = p or {}
+    return p.get("mock_track") == "kexin" or (p.get("company") or p.get("company_name") or "").strip() == "可信"
+
+
 def is_huawei_od(p):
     """华为 OD（公司名可能写成 华为od / 华为OD / 华为 od）。"""
     p = p or {}
@@ -55,7 +61,10 @@ def oj_problem_title(name, params):
     index = str(params.get("index") or "").strip()
     if is_huawei_od(params):
         return od_scored_title(name, index)
-    return f"第{index}题-{name}" if index else name
+    plain = od_plain_title(name)
+    if is_huawei_campus(params) or is_kexin(params):
+        return plain or "未命名"
+    return f"第{index}题-{plain}" if index else plain
 
 
 def normalize_chuti_params(p):

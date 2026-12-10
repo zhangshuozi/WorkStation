@@ -383,9 +383,18 @@ def validate_chuti(prob: Path, params) -> dict:
         n = len(re.findall(r"[一-鿿]", title))
         rep.check("标题.txt 格式（标题/算法标签/难度 三行）", {"标题", "算法标签", "难度"} <= set(kv),
                   "需要 标题：/算法标签：/难度： 三行", file="problem/标题.txt")
-        # 不修改题面时用原题题名，长度只提醒不强制
-        rep.check("题名 5～10 个汉字", 5 <= n <= 10, f"「{title}」有 {n} 个汉字", warn_only=(level == "0"),
-                  file="problem/标题.txt")
+        # 原题题名只提醒。校招和可信的改写题按极简题名：4～8 个汉字，不加题号前缀。
+        if level == "0":
+            rep.check("题名 5～10 个汉字", 5 <= n <= 10, f"「{title}」有 {n} 个汉字", warn_only=True,
+                      file="problem/标题.txt")
+        else:
+            rep.check("题名 4～8 个汉字", 4 <= n <= 8, f"「{title}」有 {n} 个汉字",
+                      file="problem/标题.txt")
+            prefixed = bool(re.match(r"^第\s*(?:\d+|[一二三四五六七八九十]+)\s*题\s*[-－—:：]", title))
+            rep.check("题名不含题号前缀", not prefixed, f"「{title}」", file="problem/标题.txt")
+            if 4 <= n <= 8:
+                rep.check("题名首选 4～6 个汉字", 4 <= n <= 6, f"「{title}」有 {n} 个汉字",
+                          warn_only=True, file="problem/标题.txt")
         d = kv.get("难度", "").strip()
         rep.check("难度为 1～10 的整数", bool(re.fullmatch(r"(?:[1-9]|10)", d)), f"当前为「{d}」",
                   file="problem/标题.txt")

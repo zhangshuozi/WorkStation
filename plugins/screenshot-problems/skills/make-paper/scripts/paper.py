@@ -113,6 +113,8 @@ def prepare(args):
         skill = SCRIPT_DIR.parent / "references"
         shutil.copyfile(skill / "transcribe.md", stage / "转录要求.md")
         rules = read(skill / ("choice.md" if p["solution_mode"] == "choice" else "programming.md"))
+        if workflows.is_huawei_campus(p) or workflows.is_kexin(p):
+            shutil.copyfile(skill / "title-naming.md", stage / "ref/标题命名.md")
         write(stage / "制作要求.md", rules)
         hashes = {name: hashlib.sha256((stage / "input" / name).read_bytes()).hexdigest() for name in sources}
         save_json(stage / "task.json", {"params": p, "images": sources, "image_sha256": hashes})
