@@ -60,7 +60,7 @@ class QuestionLifecycleTests(unittest.TestCase):
         image = self.root / "example.png"
         self.image = image
         image.write_bytes(b"local fixture")
-        self.cli("prepare", "--company", "华为OD", "--date", "2026-10-01", str(image))
+        self.cli("prepare", "--company", "华为OD", "--date", "2026-10-01", "--level", "0", str(image))
 
     def cli(self, command, *args, ok=True):
         env = {**os.environ, "PROBLEM_STUDIO_ROOT": str(self.root / "absent"),
@@ -224,6 +224,12 @@ class QuestionLifecycleTests(unittest.TestCase):
         self.populate_example()
         (self.job / "input/01.png").write_bytes(b"changed")
         self.assertIn("截图已改变", self.cli("finish", ok=False))
+
+    def test_od_default_rewrite_is_level_two(self):
+        import argparse
+        args = argparse.Namespace(company="华为OD", mode=None, level=None, track=None,
+                                  index=1, date="2026-12-02", scope="")
+        self.assertEqual(paper.profile(args)["rewrite_level"], "2")
 
     def test_od_publication_uses_original_index_for_score(self):
         files = {"编程题面_原题.md": "# 题目内容"}

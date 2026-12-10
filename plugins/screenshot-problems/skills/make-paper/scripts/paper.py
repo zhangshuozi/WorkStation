@@ -65,7 +65,7 @@ def profile(args):
             raise ValueError("华为来源需要区分 OD、AI、非AI、手撕。请先从图中判读，再传 --track。")
     mode = args.mode or ("leetcode" if alias == "华为od" else "acm")
     level = args.level or ("skill" if mode == "choice" and campus else
-                           "2" if campus and track != "hand" and mode != "choice" else "0")
+                           "2" if mode != "choice" and (alias == "华为od" or (campus and track != "hand")) else "0")
     p = dict(company_type="huawei" if campus else "other", company_name=company, solution_mode=mode,
              rewrite_level=level, index=str(args.index), exam_date=args.date, split_note=args.scope or "")
     if campus:
@@ -113,7 +113,7 @@ def prepare(args):
         skill = SCRIPT_DIR.parent / "references"
         shutil.copyfile(skill / "transcribe.md", stage / "转录要求.md")
         rules = read(skill / ("choice.md" if p["solution_mode"] == "choice" else "programming.md"))
-        if workflows.is_huawei_campus(p) or workflows.is_kexin(p):
+        if p["solution_mode"] != "choice":
             shutil.copyfile(skill / "title-naming.md", stage / "ref/标题命名.md")
         write(stage / "制作要求.md", rules)
         hashes = {name: hashlib.sha256((stage / "input" / name).read_bytes()).hexdigest() for name in sources}

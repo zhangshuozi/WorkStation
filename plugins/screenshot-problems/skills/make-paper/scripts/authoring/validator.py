@@ -14,7 +14,7 @@ from .config import DATA_DIR, REPO_ROOT
 from .winhide import hidden_kwargs
 from .huawei_math import math_issue
 from .huawei_editorial import layout_ok
-from .workflows import LEVEL_FILE, is_huawei_campus
+from .workflows import LEVEL_FILE, is_huawei_campus, is_huawei_od
 
 
 def configure_toolchains():
@@ -383,8 +383,8 @@ def validate_chuti(prob: Path, params) -> dict:
         n = len(re.findall(r"[一-鿿]", title))
         rep.check("标题.txt 格式（标题/算法标签/难度 三行）", {"标题", "算法标签", "难度"} <= set(kv),
                   "需要 标题：/算法标签：/难度： 三行", file="problem/标题.txt")
-        # 原题题名只提醒。校招和可信的改写题按极简题名：4～8 个汉字，不加题号前缀。
-        if level == "0":
+        # 原题和华为 OD 的题名只提醒，OD 有原题名时不改短。校招和可信的改写题按极简题名。
+        if level == "0" or is_huawei_od(params):
             rep.check("题名 5～10 个汉字", 5 <= n <= 10, f"「{title}」有 {n} 个汉字", warn_only=True,
                       file="problem/标题.txt")
         else:

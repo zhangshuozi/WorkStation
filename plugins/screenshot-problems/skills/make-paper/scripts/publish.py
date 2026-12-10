@@ -390,7 +390,17 @@ def publish(job,key,pid=None,bank=None,target_url=None,*,stage_only=None,chapter
         state["allow_update"] = True
         state["existing_only"] = True
     if stage_only and state["pid"] in problem_ids(key, include_hidden=False):
-        raise ValueError(f"{state['pid']} 已公开，不能作为隐藏暂存目标。")
+        if not existing_only:
+            raise ValueError(f"{state['pid']} 已公开，不能作为隐藏暂存目标。")
+        stage_only = False
+        if od_program and not chapter:
+            chapter = f"{int(date[:4])}年{int(date[5:7])}月{int(date[8:10])}日"
+        if chapter and "oj_get_problem_set" not in tools:
+            raise ValueError("OJ 网关缺少 oj_get_problem_set")
+        if od_program and chapter:
+            observed = verify_chapter(key, slug, chapter, state["pid"])
+            if observed["position"] != int(p["index"]):
+                raise ValueError(f"{state['pid']} 的题序已改变或挂章错误：原题序 {p['index']}，章节位置 {observed['position']}。")
     state["stage_only"] = stage_only
     if chapter:
         state["expected_chapter"] = chapter
@@ -443,7 +453,8 @@ def publish(job,key,pid=None,bank=None,target_url=None,*,stage_only=None,chapter
                     break
             except gateway.ToolError as err:
                 msg=str((err.details or {}).get("message","")) if isinstance(err.details,dict) else ""
-                if err.status==404 or err.status==200 and msg==f"{state['pid']} in system not found":
+                missing=f"{state['pid']} in system not found"
+                if err.status in (404, 200) and (msg == missing or missing in str(err)):
                     break
                 raise
             if not state["auto_pid"] or pid or attempt == 2:
