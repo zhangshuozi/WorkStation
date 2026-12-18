@@ -20,8 +20,24 @@ class ScreenshotPaperTests(unittest.TestCase):
                                   level=None, track=None, mode=mode, scope=None)
         return paper.profile(args)
 
+    def test_campus_title_rewrite(self):
+        same = paper.validator.campus_title_unchanged
+        for company in ("华为校招非AI", "华为AI"):
+            p = self.params(company)
+            original = "# 21、停车调度（150分）\n\n# 题目内容"
+            self.assertTrue(same(p, original, "停车·调度"))
+            self.assertFalse(same(p, original, "车位分配"))
+            for override in (dict(rewrite_level="0"), dict(keep_original_title=True),
+                             dict(company="华为OD"), dict(source="oj")):
+                self.assertFalse(same({**p, **override}, original, "停车调度"))
+
+    def test_copyable_answers(self):
+        rows = [dict(no=2, type="single", options=["错", "$O(h^2)$"], answer=["B"]),
+                dict(no=16, type="multi", options=["甲", "乙", "丙"], answer=["C", "A"])]
+        self.assertEqual(paper.choice_answer_text(rows), "2、答案：B.$O(h^2)$\n\n16、答案：\nA.甲\nC.丙")
+
     def test_history_routes(self):
-        for source, mode, level in [("华为 OD", "leetcode", "0"), ("华为校招非AI", "acm", "2"),
+        for source, mode, level in [("华为 OD", "leetcode", "2"), ("华为校招非AI", "acm", "2"),
                                     ("华为AI", "choice", "skill"), ("华为手撕", "acm", "0"),
                                     ("其他企业", "choice", "0")]:
             with self.subTest(source=source):

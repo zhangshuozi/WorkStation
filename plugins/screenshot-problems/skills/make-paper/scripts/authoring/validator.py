@@ -331,6 +331,24 @@ def validate_transcribe(prob: Path, level=None):
     return rep.as_dict()
 
 
+def campus_title_unchanged(params, original, title):
+    if (not is_huawei_campus(params) or is_huawei_od(params)
+            or params.get("huawei_track") not in ("ai", "nonai")
+            or params.get("rewrite_level") != "2" or params.get("source") == "oj"
+            or params.get("keep_original_title") is True):
+        return False
+    heading = re.match(r"^#[ \t]+(.+)", original.strip())
+    if not heading or heading[1].strip() == "题目内容":
+        return False
+
+    def plain(name):
+        name = re.sub(r"^(?:第\s*\d+\s*题\s*[-—：:]?|\d+\s*[、.．])\s*", "", name.strip())
+        name = re.sub(r"[（(]\s*\d+\s*分\s*[）)]\s*$", "", name)
+        return re.sub(r"[\W_]", "", name).casefold()
+
+    return plain(heading[1]) == plain(title)
+
+
 def validate_chuti(prob: Path, params) -> dict:
     prob = Path(prob).resolve()
     rep = Report()
@@ -380,6 +398,9 @@ def validate_chuti(prob: Path, params) -> dict:
         lines = [ln.strip() for ln in tf.read_text("utf-8", "replace").splitlines() if ln.strip()]
         kv = dict(ln.split("：", 1) for ln in lines if "：" in ln)
         title = kv.get("标题", "")
+        if orig.is_file() and campus_title_unchanged(params, orig.read_text("utf-8", "replace"), title):
+            rep.check("华为校招二级改写题名", False, "发布标题沿用了原题名，请按业务对象和动作重拟",
+                      file="problem/标题.txt")
         n = len(re.findall(r"[一-鿿]", title))
         rep.check("标题.txt 格式（标题/算法标签/难度 三行）", {"标题", "算法标签", "难度"} <= set(kv),
                   "需要 标题：/算法标签：/难度： 三行", file="problem/标题.txt")

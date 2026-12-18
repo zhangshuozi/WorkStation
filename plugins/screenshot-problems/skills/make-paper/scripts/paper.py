@@ -176,6 +176,15 @@ def lock(job, task):
     write(marker, digest)
 
 
+def choice_answer_text(questions):
+    blocks = []
+    for q in questions:
+        lines = [f"{a}.{q['options'][ord(a) - 65]}" for a in sorted(q["answer"])]
+        prefix = f"{q['no']}、答案：" + ("\n" if q["type"] == "multi" else "")
+        blocks.append(prefix + "\n".join(lines))
+    return "\n\n".join(blocks)
+
+
 def check_choice(prob):
     pack = json.loads(read(prob/"选择题.json"))
     paper = read(prob/"题面.md")
@@ -286,6 +295,9 @@ def finish(job, task):
     save_json(job / "校验.json", report)
     if not report["ok"]:
         raise ValueError("；".join(report["errors"]))
+    if task["params"]["solution_mode"] == "choice":
+        questions = json.loads(read(prob / "选择题.json"))["questions"]
+        write(job / "选择题正确答案.md", choice_answer_text(questions))
     with tempfile.NamedTemporaryFile(dir=job, delete=False, suffix=".tmp") as tmp:
         dest = Path(tmp.name)
     try:

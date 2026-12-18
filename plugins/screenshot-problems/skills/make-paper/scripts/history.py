@@ -67,7 +67,7 @@ def checkpoint(job, stage, note=""):
 
 
 def invalidate(job):
-    for name in ("题包.zip", "校验.json"):
+    for name in ("题包.zip", "校验.json", "选择题正确答案.md"):
         (job / name).unlink(missing_ok=True)
 
 
