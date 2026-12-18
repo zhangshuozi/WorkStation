@@ -110,6 +110,11 @@ def live(args, at, key):
         publish.check_chapter_target(session, params["exam_date"], "od")
         require(date is None or date == params["exam_date"], "题包跨场次")
         date = params["exam_date"]
+        if upload.get("diagram_required"):
+            images = publish.diagram.bind(job, digest, pid)
+            hashes = publish.diagram.fingerprint(images)
+            require(hashes == upload["diagram_required"] == upload["readback"]["diagrams"], "配图记录不符")
+            publish.diagram.screens(job, pid, hashes)
         packages.append((params, files, upload))
     dag = publish.call("oj_get_problem_set", {"domainId": "system", "psid": "hwod", "view": "dag"}, key)["dag"]
     require([n["pids"] for n in dag if n["title"] == session] == [pids], "线上章节题序不符")
@@ -177,9 +182,10 @@ def live(args, at, key):
         require(review.record_for(job, upload).get("status") == "confirmed", f"{pid} 原图核对尚未确认")
         publish.verify_od_title(pid, publish.oj_format.publication(files, params)["title"], remote[pid])
         row = xhs.material_row(params, files, upload)
-        require(publish.same_markdown(remote[pid]["content"], row["statement"]), f"{pid} 线上题面不符")
+        assets = publish.diagram.bind(job, upload["digest"], pid) if upload.get("diagram_required") else {}
+        require(publish.same_markdown(remote[pid]["content"], publish.diagram.embed(row["statement"], assets, "stmt")), f"{pid} 线上题面不符")
         solutions = publish.call("oj_get_problem", dict(domainId="system", pid=pid, view="solution"), key)["data"]
-        require(any(publish.same_markdown(s["content"], row["solution"]) for s in solutions), f"{pid} 线上题解不符")
+        require(any(publish.same_markdown(s["content"], publish.diagram.embed(row["solution"], assets, "sol")) for s in solutions), f"{pid} 线上题解不符")
         rows.append(row)
     evidence = dict(planId=plan_id, chapter=chapter, public=pids, hidden=[False] * len(pids),
                     verified_at_utc=datetime.now(timezone.utc).isoformat())

@@ -239,7 +239,9 @@ class QuestionLifecycleTests(unittest.TestCase):
                 files["标题.txt"] = f"标题：{old}\n难度：3"
                 self.assertEqual(publish.oj_format.publication(files, params)["title"], f"流水线（{score}分）")
 
-    def test_programming_upload_resume_and_readback(self):
+    @patch.object(publish.diagram, "screens")
+    @patch.object(publish.diagram, "bind", return_value={"sol_P0002.webp": ("窗口右移", b"sample", "")})
+    def test_programming_upload_resume_and_readback(self, bind, screens):
         self.populate_example()
         self.cli("finish")
         receipt = self.job / "上传回执.json"
@@ -256,6 +258,7 @@ class QuestionLifecycleTests(unittest.TestCase):
             self.assertEqual(key, "cfk_local_fixture")
             if method == "tools/list":
                 return {"tools": [{"name": name} for name in (
+                    "oj_upload_problem_attachments", "oj_list_problem_attachments",
                     "oj_get_problem", "oj_create_problem", "oj_upload_problem_solution",
                     "oj_upload_problem_testdata", "oj_list_problem_ids", "oj_update_problem",
                     "oj_download_problem_zip", "oj_get_problems_with_solutions", "oj_get_problem_set")]}
@@ -291,7 +294,14 @@ class QuestionLifecycleTests(unittest.TestCase):
                 state["difficulty"] = args["difficulty"]
                 counts["create"] += 1
                 state["statement"] = args["content"]
+            if name == "oj_upload_problem_attachments":
+                self.assertTrue(args["overwrite"])
+                state["images"] = [f["name"] for f in args["files"]]
+                return tool_result({"uploadedFiles": state["images"], "failedFiles": []})
+            if name == "oj_list_problem_attachments":
+                return tool_result({"files": state["images"]})
             if name == "oj_upload_problem_solution":
+                self.assertIn("![窗口右移](file://sol_P0002.webp)", args["solution"])
                 counts["solution"] += 1
                 state["solution"].append({"content": args["solution"]})
             if name == "oj_upload_problem_testdata":

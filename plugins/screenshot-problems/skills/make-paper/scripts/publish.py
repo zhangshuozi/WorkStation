@@ -19,6 +19,7 @@ import history
 import huawei_direction
 import review
 import oj_format
+import diagram
 from authoring import choice
 from authoring import mcp_client as gateway
 from authoring.workflows import campus_position, is_huawei_campus, is_huawei_od, track_cn
@@ -444,6 +445,11 @@ def publish(job,key,pid=None,bank=None,target_url=None,*,stage_only=None,chapter
     if state["phase"]=="creating":
         # An interrupted creation cannot establish ownership of a remote PID.
         raise ValueError(f"上次创建 {state['pid']} 的结果未确认，请核对主站记录后处理。")
+    assets = {}
+    if state.get("diagram_required"):
+        assets = diagram.bind(job, digest, state["pid"])
+        if diagram.fingerprint(assets) != state["diagram_required"]:
+            raise ValueError("已上传任务的配图或图注变化，须重新核对回执")
     if state["phase"]=="new":
         exists = False
         for attempt in range(3):
@@ -473,6 +479,22 @@ def publish(job,key,pid=None,bank=None,target_url=None,*,stage_only=None,chapter
             remote_files = view("testdata").get("files")
             if not isinstance(remote_files, dict) or set(remote_files) - data.keys():
                 raise ValueError("目标题有题包之外的测试文件，请先核对现有 OJ 数据。")
+        if not exists or (job/"diagrams/plan.json").is_file():
+            assets = diagram.bind(job, digest, state["pid"])
+            # Validate every insertion point before creating a remote record.
+            diagram.embed(solution, assets, "sol")
+            diagram.embed(face, assets, "stmt")
+            if quiz and len(questions) > 1:
+                anchors = {a for n, (_, _, a) in assets.items() if n.startswith("sol_")}
+                for number, question in enumerate(questions, 1):
+                    if "qid" not in question and f"## T{number}" not in anchors:
+                        raise ValueError(f"新选择题 T{number} 缺少原理配图")
+            required = diagram.TOOLS.copy()
+            if any(n.startswith("stmt_") for n in assets):
+                required.add("oj_upload_problem_statement")
+            if required - tools:
+                raise ValueError("缺少配图接口 " + ", ".join(sorted(required - tools)))
+            state["diagram_required"] = diagram.fingerprint(assets)
         phase("updating" if exists else "creating")
     if state["phase"] in ("creating", "updating"):
         update = state["phase"] == "updating"
@@ -497,6 +519,14 @@ def publish(job,key,pid=None,bank=None,target_url=None,*,stage_only=None,chapter
     if quiz and state["phase"]=="paper":
         invoke("oj_update_problem", **metadata)
         phase("metadata")
+    if assets:
+        initial = state["phase"] in ("created", "metadata")
+        diagram.sync(invoke, assets, upload=initial)
+        solution = diagram.embed(solution, assets, "sol")
+        illustrated = diagram.embed(face, assets, "stmt")
+        if initial and illustrated != face:
+            invoke("oj_upload_problem_statement", content=illustrated)
+        face = illustrated
     def has_solution():
         try:
             rows = view("solution").get("data")
@@ -584,6 +614,8 @@ def publish(job,key,pid=None,bank=None,target_url=None,*,stage_only=None,chapter
     if od_program or position is not None:
         verify_published_title(base["pid"], metadata["title"], rows[0])
         state["readback"]["title"] = metadata["title"]
+    if assets:
+        state["readback"]["diagrams"] = diagram.sync(invoke, assets, upload=False)
     state["readback"]["difficulty"] = actual
     state["url"] = f"{OJ_BASE_URL}/p/{state['pid']}"
     if stage_only:
@@ -609,6 +641,8 @@ def publish(job,key,pid=None,bank=None,target_url=None,*,stage_only=None,chapter
         state["readback"]["chapter"] = observed
     if not quiz and p.get("huawei_track") == "nonai":
         verify_nonai_submissions(job, state, solution, key)
+    if assets:
+        diagram.screens(job, base["pid"], state["diagram_required"])
     phase("opening")
     if use_choice_plan or state.get("choice_plan"):
         if not CHOICE_PLAN_TOOLS <= tools:

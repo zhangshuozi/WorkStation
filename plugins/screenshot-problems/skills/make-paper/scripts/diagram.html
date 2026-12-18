@@ -1,0 +1,38 @@
+<!doctype html><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<style>
+body{margin:0;background:#FBF8F1}
+svg{display:block;font:600 36px "Microsoft YaHei",sans-serif;fill:#222222}
+.mono{font:600 32px Consolas,monospace}
+.line,.box{stroke:#222222;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.line{fill:none;marker-end:url(#arrow)}
+</style>
+<svg width="1680" height="945" viewBox="0 0 1680 945" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<pattern id="grid" width="13" height="13" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="1.55" fill="#DDD8CE"/></pattern>
+<marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L11 6L1 11" fill="none" stroke="#222222" stroke-width="2"/></marker>
+<path id="rays" d="M0 0l-32 -4 M6 -18l-22 -22 M4 17l-26 13" stroke="#E4B345" stroke-width="7" stroke-linecap="round"/>
+</defs>
+<rect width="100%" height="100%" fill="url(#grid)"/>
+<text id="heading" x="840" y="106" text-anchor="middle" font-size="54">{{title}}</text>
+<use id="left" href="#rays"/><use id="right" href="#rays"/>
+<path id="underline" fill="none" stroke="#F5A89A" stroke-width="9" stroke-linecap="round"/>
+<g id="middle">{{middle}}</g>
+<path class="box" fill="#FFF1B8" d="M172 777 Q835 771 1503 778 Q1538 777 1535 808 L1537 863 Q1537 888 1508 887 Q849 891 173 887 Q142 888 144 859 L143 805 Q143 776 172 777Z"/>
+<g fill="#F5BCD0" opacity=".72"><path d="M91 793l126 -56 15 36 -126 57Z"/><path d="M1445 886l126 -54 17 37 -128 53Z"/></g>
+<text id="note" text-anchor="middle" x="840" y="845" font-size="36">{{note}}</text>
+</svg>
+<script>
+async function layout(){
+ await document.fonts.ready;
+ const el=id=>document.getElementById(id);
+ const w=el('heading').getComputedTextLength()/2;
+ if(!w||w>700||el('note').getComputedTextLength()>1190)return '标题或便签过长或缺失';
+ el('left').setAttribute('transform','translate('+(800-w)+' 81)');
+ el('right').setAttribute('transform','translate('+(880+w)+' 81) scale(-1 1)');
+ el('underline').setAttribute('d','M'+(840-w)+' 132 Q835 141 '+(840+w)+' 131');
+ const b=el('middle').getBBox();
+ if(!b.width||b.x<38||b.y<164||b.x+b.width>1642||b.y+b.height>735)return '图解区为空或越界';
+ return '';
+}
+</script>
