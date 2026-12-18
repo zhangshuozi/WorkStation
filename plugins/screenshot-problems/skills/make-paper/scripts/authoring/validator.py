@@ -14,7 +14,7 @@ from .config import DATA_DIR, REPO_ROOT
 from .winhide import hidden_kwargs
 from .huawei_math import math_issue
 from .huawei_editorial import layout_ok
-from .workflows import LEVEL_FILE, is_huawei_campus, is_huawei_od
+from .workflows import LEVEL_FILE, is_huawei_campus, is_huawei_od, od_plain_title
 
 
 def configure_toolchains():
@@ -331,10 +331,10 @@ def validate_transcribe(prob: Path, level=None):
     return rep.as_dict()
 
 
-def campus_title_unchanged(params, original, title):
-    if (not is_huawei_campus(params) or is_huawei_od(params)
-            or params.get("huawei_track") not in ("ai", "nonai")
-            or params.get("rewrite_level") != "2" or params.get("source") == "oj"
+def huawei_title_unchanged(params, original, title):
+    campus = is_huawei_campus(params) and params.get("huawei_track") in ("ai", "nonai")
+    if (not (campus or is_huawei_od(params)) or params.get("rewrite_level") != "2"
+            or params.get("source") == "oj"
             or params.get("keep_original_title") is True):
         return False
     heading = re.match(r"^#[ \t]+(.+)", original.strip())
@@ -342,6 +342,7 @@ def campus_title_unchanged(params, original, title):
         return False
 
     def plain(name):
+        name = od_plain_title(name)
         name = re.sub(r"^(?:第\s*\d+\s*题\s*[-—：:]?|\d+\s*[、.．])\s*", "", name.strip())
         name = re.sub(r"[（(]\s*\d+\s*分\s*[）)]\s*$", "", name)
         return re.sub(r"[\W_]", "", name).casefold()
@@ -398,14 +399,15 @@ def validate_chuti(prob: Path, params) -> dict:
         lines = [ln.strip() for ln in tf.read_text("utf-8", "replace").splitlines() if ln.strip()]
         kv = dict(ln.split("：", 1) for ln in lines if "：" in ln)
         title = kv.get("标题", "")
-        if orig.is_file() and campus_title_unchanged(params, orig.read_text("utf-8", "replace"), title):
-            rep.check("华为校招二级改写题名", False, "发布标题沿用了原题名，请按业务对象和动作重拟",
+        if orig.is_file() and huawei_title_unchanged(params, orig.read_text("utf-8", "replace"), title):
+            rep.check("华为二级改写题名", False, "发布标题沿用了原题名，请按业务对象和动作重拟",
                       file="problem/标题.txt")
         n = len(re.findall(r"[一-鿿]", title))
         rep.check("标题.txt 格式（标题/算法标签/难度 三行）", {"标题", "算法标签", "难度"} <= set(kv),
                   "需要 标题：/算法标签：/难度： 三行", file="problem/标题.txt")
-        # 原题和华为 OD 的题名只提醒，OD 有原题名时不改短。校招和可信的改写题按极简题名。
-        if level == "0" or is_huawei_od(params):
+        # 历史题面维护及显式保留的 OD 原名沿用原长度提醒。
+        if level == "0" or (is_huawei_od(params) and (
+                level != "2" or params.get("source") == "oj" or params.get("keep_original_title") is True)):
             rep.check("题名 5～10 个汉字", 5 <= n <= 10, f"「{title}」有 {n} 个汉字", warn_only=True,
                       file="problem/标题.txt")
         else:

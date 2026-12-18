@@ -20,16 +20,24 @@ class ScreenshotPaperTests(unittest.TestCase):
                                   level=None, track=None, mode=mode, scope=None)
         return paper.profile(args)
 
-    def test_campus_title_rewrite(self):
-        same = paper.validator.campus_title_unchanged
-        for company in ("华为校招非AI", "华为AI"):
+    def test_huawei_title_rewrite(self):
+        same = paper.validator.huawei_title_unchanged
+        for company in ("华为校招非AI", "华为AI", "华为 OD"):
             p = self.params(company)
             original = "# 21、停车调度（150分）\n\n# 题目内容"
             self.assertTrue(same(p, original, "停车·调度"))
             self.assertFalse(same(p, original, "车位分配"))
             for override in (dict(rewrite_level="0"), dict(keep_original_title=True),
-                             dict(company="华为OD"), dict(source="oj")):
+                             dict(source="oj")):
                 self.assertFalse(same({**p, **override}, original, "停车调度"))
+
+    def test_od_title_and_score(self):
+        p = self.params("华为OD")
+        same = paper.validator.huawei_title_unchanged
+        self.assertTrue(same(p, "# 第三题-停车调度（200分）", "停车调度"))
+        self.assertFalse(same(self.params("其他企业") | {"rewrite_level": "2"}, "# 停车调度", "停车调度"))
+        for index, score in enumerate((100, 100, 200), 1):
+            self.assertEqual(paper.workflows.od_scored_title("车位分配", index), f"车位分配（{score}分）")
 
     def test_copyable_answers(self):
         rows = [dict(no=2, type="single", options=["错", "$O(h^2)$"], answer=["B"]),
