@@ -85,6 +85,7 @@ def profile(args):
 
 def prepare(args):
     p = profile(args)
+    workflows.campus_position(p)
     files = [Path(f).resolve(strict=True) for f in args.images]
     if args.index < 1 or len(set(files)) != len(files):
         raise ValueError("题号须为正数，同一题的截图不可重复。")
@@ -347,7 +348,7 @@ def main():
     cmd.add_argument("--track", choices=["ai","nonai","hand"])
     cmd.add_argument("--level", choices=["0","2","4","skill"])
     cmd.add_argument("--mode", choices=["leetcode","acm","choice"])
-    cmd.add_argument("--index", type=int, default=1)
+    cmd.add_argument("--index", type=int, default=1, help="华为校招按 OJ 卷内位置，AI 选择卷 1、编程题 2/3，非 AI 编程题 1/2/3")
     cmd.add_argument("--date", required=True)
     cmd.add_argument("--scope", help="同图多题时的页内范围")
     cmd.add_argument("--job", type=Path, required=True)

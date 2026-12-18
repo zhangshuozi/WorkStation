@@ -39,6 +39,20 @@ class ScreenshotPaperTests(unittest.TestCase):
         for index, score in enumerate((100, 100, 200), 1):
             self.assertEqual(paper.workflows.od_scored_title("车位分配", index), f"车位分配（{score}分）")
 
+    def test_campus_numbered_titles(self):
+        title = paper.workflows.oj_problem_title
+        ai = self.params("华为AI")
+        self.assertEqual(title("原卷", self.params("华为AI", "choice")), "第1题-选择题")
+        for company, positions in [("华为AI", (2, 3)), ("华为非AI", (1, 2, 3))]:
+            for i in positions:
+                p = dict(self.params(company), index=str(i))
+                for name in ("车位分配", "第二题-车位分配", "第1题-车位分配"):
+                    self.assertEqual(title(name, p), f"第{i}题-车位分配")
+        for i in (0, 1, 21, 22, "二"):
+            with self.assertRaisesRegex(ValueError, "OJ 题序"):
+                title("车位分配", dict(ai, index=i))
+        self.assertEqual(title("车位分配", dict(company="可信", index=2)), "车位分配")
+
     def test_copyable_answers(self):
         rows = [dict(no=2, type="single", options=["错", "$O(h^2)$"], answer=["B"]),
                 dict(no=16, type="multi", options=["甲", "乙", "丙"], answer=["C", "A"])]

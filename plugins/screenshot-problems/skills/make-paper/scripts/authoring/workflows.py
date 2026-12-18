@@ -56,12 +56,33 @@ def od_scored_title(name, index):
     return f"{title}（{od_score(index)}分）"
 
 
+def campus_position(params):
+    """校招 OJ 卷内位置。原卷小题号另存于转录记录。"""
+    track = params.get("huawei_track")
+    if not is_huawei_campus(params) or is_huawei_od(params) or track not in ("ai", "nonai"):
+        return None
+    if params.get("solution_mode") == "choice":
+        return 1
+    index = str(params.get("index", "")).strip()
+    allowed = ("2", "3") if track == "ai" else ("1", "2", "3")
+    if index not in allowed:
+        raise ValueError(f"华为校招编程题 --index 须按 OJ 题序填写 {'、'.join(allowed)}，AI 选择卷占第 1 题。")
+    return int(index)
+
+
 def oj_problem_title(name, params):
     """详情预览和上传共用的发布题名。"""
     index = str(params.get("index") or "").strip()
     if is_huawei_od(params):
         return od_scored_title(name, index)
     plain = od_plain_title(name)
+    position = campus_position(params)
+    if position is not None:
+        if params.get("solution_mode") == "choice":
+            return "第1题-选择题"
+        if not plain or _OD_Q_PREFIX.match(plain):
+            raise ValueError("华为校招题名为空或含重复题号")
+        return f"第{position}题-{plain}"
     if is_huawei_campus(params) or is_kexin(params):
         return plain or "未命名"
     return f"第{index}题-{plain}" if index else plain

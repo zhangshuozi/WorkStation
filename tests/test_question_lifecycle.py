@@ -485,7 +485,7 @@ class QuestionLifecycleTests(unittest.TestCase):
                                              "topicsMap": {"机器学习基础": ["模型评估"]}}})
             if name == "oj_get_problems_with_solutions":
                 self.assertEqual(args["pids"], ["P99"])
-                return tool_result({"data": [{"pid": "P99", "content": state["statement"],
+                return tool_result({"data": [{"pid": "P99", "content": state["statement"], "title": state.get("title"),
                                               "hidden": not state["visible"], "difficulty": state.get("difficulty", 5)}]})
             self.assertEqual(args["pid"], "P99")
             if name == "oj_get_problem":
@@ -502,6 +502,7 @@ class QuestionLifecycleTests(unittest.TestCase):
                 if "content" in args:
                     self.assertNotIn("hidden", args)
                     self.assertEqual(args["title"], "第1题-选择题")
+                    state["title"] = args["title"]
                     self.assertEqual(args["difficulty"], 5)
                     self.assertEqual(args["tag"], ["选择题"])
                     state["updates"] += 1
@@ -533,6 +534,9 @@ class QuestionLifecycleTests(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             receipt = json.loads(paper.read(self.job / "上传回执.json"))
             self.assertEqual(receipt["readback"]["questions"], 1)
+            self.assertEqual(receipt["readback"]["title"], "第1题-选择题")
+            with self.assertRaisesRegex(ValueError, "题名回读"):
+                publish.verify_published_title("P99", "第1题-选择题", {"title": "第一题-选择题"})
             self.assertEqual(receipt["phase"], "staged")
             self.assertIs(receipt["public"], False)
             self.assertFalse(state["visible"])
