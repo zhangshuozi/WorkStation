@@ -31,3 +31,5 @@ emit_core_io(problem / "data", [{"name": "s", "type": "string"}, {"name": "k", "
 华为 AI 与非 AI 编程题的正文推导和复杂度使用成对的行内或独立公式定界符。验收时同时检查制卷源稿和最终上传文本；发布后回读并抽查公式、标题和代码切换器的实际展示。 [12.4 题解修复报告](huawei-editorial-1204.md)
 
 华为校招公开时同时回查总题库和方向题库。AI 编程题及选择题卷同步到 hwai，非 AI 编程题同步到 hwkf；沿用总题库原 PID 和题序。正式场方向库章节使用日期。 [双题库同步规则与 12.4 复盘](huawei-direction-sync.md)
+
+每道新编程题完成题面、测试数据、文字题解和 finish 后，按[手绘原理配图规范](diagrams.md)生成 1680×945 点阵手账线稿 PNG（目检零错字后转 WebP `quality=82`、120～350 KB），经 `oj_upload_problem_attachments` 上传并在题解嵌入 `file://sol_<PID>.webp` 后完成双端验收。
