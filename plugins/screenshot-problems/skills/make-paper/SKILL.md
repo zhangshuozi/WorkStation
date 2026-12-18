@@ -7,7 +7,7 @@ description: 用户给出公司或考试方向和截图，要求直接出整套�
 
 维护 CodeFunWorkStation 或迁移 OJ 运维台功能时，参照[功能迁移与验收手册](references/migration-verification.md)建立同输入对照和回归检查。
 
-用户说「出公众号」时，直接按[公众号制稿与交付](references/wechat.md)读取现有场次，交付可编辑正文和可粘贴的富文本。
+用户说「出公众号」时，直接按[公众号制稿与交付](references/wechat.md)读取现有场次，验收 PASS 后一次性按微信后台从上到下的 8 步小清单顺序交付全部素材与可复制文本（①标题代码块 → ②作者 → ③顶部横幅图 `media/wechat-header.png` → ④正文富文本 `公众号.html`/原稿与版式提醒 → ⑤文末 `手机端刷题:` 小程序「塔子哥刷题宝」 → ⑥封面与简介代码块 → ⑦原创/合集/声明/广告选项 → ⑧回复最底部独立 `text` 代码块给出「阅读原文」链接，华为校招非 AI 方向为 `https://my.feishu.cn/docx/PcBHdy3GsoIhxnx1RqucVqRdnAf`）。
 
 ### 判定场次和规则
 
